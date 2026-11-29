@@ -227,9 +227,9 @@ private fun KeyForm(vm: MainViewModel) {
 }
 
 /**
- * Воспроизведение через официальный встроенный плеер YouTube (IFrame Player API).
- * Плеер всегда виден, реклама показывается так, как её показывает YouTube.
- * Управление с пульта — нативными кнопками под плеером.
+ * Экран воспроизведения YouTube в стиле режима Яндекса: большая обложка, название и кнопки.
+ * Официальный плеер YouTube остаётся на экране небольшим окном (по правилам YouTube
+ * его нельзя скрывать, минимум 200×200 px) — реклама показывается в нём как обычно.
  */
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
@@ -237,7 +237,8 @@ fun YouTubePlayerScreen(vm: MainViewModel) {
     val tv = LocalIsTv.current
     val queue = vm.ytQueue.value
     val video = queue.getOrNull(vm.ytIndex.value) ?: return
-    var playing by remember { mutableStateOf(true) }
+    var playing by remember { mutableStateOf(false) }
+    var started by remember(video.id) { mutableStateOf(false) }
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loadedId by remember { mutableStateOf<String?>(null) }
     val playFocus = remember { FocusRequester() }
@@ -249,21 +250,27 @@ fun YouTubePlayerScreen(vm: MainViewModel) {
         if (loadedId != null && loadedId != video.id) w.evaluateJavascript("loadVideo('${video.id}')", null)
         loadedId = video.id
     }
+    // Сторож: если за 10 с воспроизведение не началось — пробуем ещё раз, затем перенастраиваем обход
+    LaunchedEffect(video.id) {
+        kotlinx.coroutines.delay(10_000)
+        if (!started) {
+            webView?.evaluateJavascript("if(player){player.playVideo()}", null)
+            kotlinx.coroutines.delay(8_000)
+            if (!started) vm.ytPlaybackFailed()
+        }
+    }
     DisposableEffect(Unit) { onDispose { webView?.destroy() } }
 
-    Column(
-        Modifier.fillMaxSize().padding(if (tv) 24.dp else 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
+    val playerView: @Composable (Modifier) -> Unit = { m ->
         AndroidView(
-            modifier = Modifier.fillMaxWidth().weight(1f, fill = false).aspectRatio(16f / 9f),
+            modifier = m,
             factory = { ctx ->
                 WebView(ctx).apply {
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
                     webChromeClient = WebChromeClient()
+                    setBackgroundColor(android.graphics.Color.BLACK)
                     // Фокус остаётся на нативных кнопках — так удобнее с пульта
                     isFocusable = false
                     isFocusableInTouchMode = false
@@ -271,14 +278,14 @@ fun YouTubePlayerScreen(vm: MainViewModel) {
                     addJavascriptInterface(object {
                         @JavascriptInterface fun state(s: Int) = main.post {
                             when (s) {
-                                0 -> vm.ytNext()          // видео закончилось
-                                1 -> playing = true
+                                0 -> vm.ytNext()                         // трек закончился
+                                1 -> { playing = true; started = true }
                                 2 -> playing = false
                             }
                         }
-                        // 100/101/150 — видео удалено или запрещено к встраиванию: пропускаем
                         @JavascriptInterface fun error(code: Int) = main.post {
-                            // 2/5 — сбой загрузки (часто из-за замедления): перепроверяем обход
+                            // 2/5 — сбой загрузки (часто из-за замедления): перепроверяем обход.
+                            // 100/101/150 — видео недоступно или запрещено к встраиванию: пропускаем.
                             if (code == 2 || code == 5) vm.ytPlaybackFailed() else vm.ytNext()
                         }
                     }, "Android")
@@ -287,23 +294,53 @@ fun YouTubePlayerScreen(vm: MainViewModel) {
                 }
             },
         )
-        Text(video.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        Text(video.channel, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = vm::ytPrev, modifier = Modifier.size(52.dp)) { Icon(Icons.Default.SkipPrevious, "Назад", Modifier.size(32.dp)) }
-            FilledIconButton(
-                onClick = { webView?.evaluateJavascript("toggle()", null) },
-                modifier = Modifier.size(if (tv) 72.dp else 64.dp).focusRequester(playFocus),
-            ) {
-                Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Пауза" else "Играть", Modifier.size(36.dp))
+    }
+
+    val info: @Composable (Modifier) -> Unit = { m ->
+        Column(m, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(video.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2,
+                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+            Text(video.channel, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = vm::ytPrev, modifier = Modifier.size(52.dp)) { Icon(Icons.Default.SkipPrevious, "Назад", Modifier.size(32.dp)) }
+                FilledIconButton(
+                    onClick = { webView?.evaluateJavascript("toggle()", null) },
+                    modifier = Modifier.size(if (tv) 76.dp else 68.dp).focusRequester(playFocus),
+                ) {
+                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Пауза" else "Играть", Modifier.size(38.dp))
+                }
+                IconButton(onClick = vm::ytNext, modifier = Modifier.size(52.dp)) { Icon(Icons.Default.SkipNext, "Вперёд", Modifier.size(32.dp)) }
             }
-            IconButton(onClick = vm::ytNext, modifier = Modifier.size(52.dp)) { Icon(Icons.Default.SkipNext, "Вперёд", Modifier.size(32.dp)) }
+            // Окно официального плеера — минимально допустимое по правилам YouTube (не меньше 200 px по высоте)
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val h = with(density) { 200.toDp() }.coerceAtLeast(100.dp)
+            playerView(Modifier.width(h * 16f / 9f).aspectRatio(16f / 9f))
+            Text(
+                "Трек ${vm.ytIndex.value + 1} из ${queue.size}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        Text(
-            "Трек ${vm.ytIndex.value + 1} из ${queue.size} · воспроизведение через плеер YouTube",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+    }
+
+    if (tv) {
+        Row(
+            Modifier.fillMaxSize().padding(40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(48.dp),
+        ) {
+            app.melodia.ui.components.Cover(video.thumbUrl, Modifier.weight(1f).aspectRatio(1f, matchHeightConstraintsFirst = true))
+            info(Modifier.weight(1f))
+        }
+    } else {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+        ) {
+            app.melodia.ui.components.Cover(video.thumbUrl, Modifier.widthIn(max = 340.dp).fillMaxWidth().aspectRatio(1f))
+            info(Modifier.widthIn(max = 480.dp))
+        }
     }
 }
 

@@ -10,7 +10,15 @@ import java.net.URLEncoder
 
 data class YtPlaylist(val id: String, val title: String, val count: Int, val thumbUrl: String?)
 
-data class YtVideo(val id: String, val title: String, val channel: String, val thumbUrl: String?, val durationSec: Int = 0)
+data class YtVideo(
+    val id: String,
+    val title: String,
+    val channel: String,
+    val thumbUrl: String?,
+    val durationSec: Int = 0,
+    /** Официальный аудиотрек («Исполнитель - Topic»): превью = обложка релиза. */
+    val isArtTrack: Boolean = false,
+)
 
 /**
  * Официальный YouTube Data API v3 (нужен ключ Google API). Только поиск и списки —
@@ -50,7 +58,10 @@ class YouTubeApi(
             items(json).forEach { o ->
                 val s = o.optJSONObject("snippet") ?: return@forEach
                 val id = s.optJSONObject("resourceId")?.optString("videoId")?.ifBlank { null } ?: return@forEach
-                out += parse(id, s).let { v -> v.copy(channel = decode(s.optString("videoOwnerChannelTitle")).removeSuffix(" - Topic").ifBlank { v.channel }) }
+                val owner = decode(s.optString("videoOwnerChannelTitle"))
+                out += parse(id, s).let { v ->
+                    v.copy(channel = owner.removeSuffix(" - Topic").ifBlank { v.channel }, isArtTrack = owner.endsWith(" - Topic"))
+                }
             }
             page = json.optString("nextPageToken").ifBlank { null }
         } while (page != null && out.size < 500)
@@ -65,7 +76,8 @@ class YouTubeApi(
             val id = o.optJSONObject("id")?.optString("videoId")?.ifBlank { null } ?: return@mapNotNull null
             parse(id, o.optJSONObject("snippet"))
         }
-        return onlyMusic(found)
+        // Сначала официальные аудиотреки с обложками, потом клипы
+        return onlyMusic(found).sortedByDescending { it.isArtTrack }
     }
 
     /** Топ музыки по стране (RU, US…). Стоит 1 единицу квоты. */
@@ -118,13 +130,16 @@ class YouTubeApi(
 
     private fun parse(id: String, s: JSONObject?): YtVideo {
         val thumbs = s?.optJSONObject("thumbnails")
-        val thumb = (thumbs?.optJSONObject("high") ?: thumbs?.optJSONObject("medium") ?: thumbs?.optJSONObject("default"))
-            ?.optString("url")
+        // 16:9 без чёрных полос (maxres/medium): квадрат по центру = обложка релиза
+        val thumb = (thumbs?.optJSONObject("maxres") ?: thumbs?.optJSONObject("medium")
+            ?: thumbs?.optJSONObject("high") ?: thumbs?.optJSONObject("default"))?.optString("url")
+        val channel = decode(s?.optString("channelTitle").orEmpty())
         return YtVideo(
             id = id,
             title = decode(s?.optString("title").orEmpty()),
-            channel = decode(s?.optString("channelTitle").orEmpty()).removeSuffix(" - Topic"),
+            channel = channel.removeSuffix(" - Topic"),
             thumbUrl = thumb,
+            isArtTrack = channel.endsWith(" - Topic"),
         )
     }
 
