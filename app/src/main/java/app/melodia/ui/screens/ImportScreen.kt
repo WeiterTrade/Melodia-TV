@@ -8,7 +8,12 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalContext
+import app.melodia.data.PlaylistFileParser
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -33,6 +38,22 @@ fun ImportScreen(vm: MainViewModel) {
     var title by rememberSaveable { mutableStateOf("") }
     var text by rememberSaveable { mutableStateOf("") }
     val running = vm.importRunning.value
+    val context = LocalContext.current
+
+    // Выбор файла выгрузки (CSV/TXT) — колонки «исполнитель» и «название» находятся сами
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        runCatching {
+            val content = context.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() }.orEmpty()
+            val lines = PlaylistFileParser.parse(content)
+            text = lines.joinToString("\n")
+            if (title.isBlank()) {
+                val name = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.').orEmpty()
+                title = name.ifBlank { "Импорт" }
+            }
+            vm.importStatus.value = "Из файла прочитано треков: ${lines.size}. Проверьте и нажмите «Импортировать»."
+        }.onFailure { vm.importStatus.value = "Не удалось прочитать файл: ${it.message}" }
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (tv) 32.dp else 16.dp),
@@ -40,9 +61,18 @@ fun ImportScreen(vm: MainViewModel) {
     ) {
         Text("Импорт плейлиста", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Вставьте список треков из VK Музыки, Spotify или любого другого сервиса — по одному на строку, " +
-                "например «Исполнитель — Название». Приложение найдёт их в Яндекс Музыке и создаст плейлист " +
-                "в вашем аккаунте. Удобнее делать это на телефоне: плейлист сразу появится и на ТВ.",
+            "Выгрузите плейлист из VK Музыки, Spotify и т. п. в файл CSV или TXT (это умеют Soundiiz, " +
+                "TuneMyMusic, Exportify) и выберите его ниже — ничего вводить вручную не нужно. " +
+                "Приложение найдёт треки в Яндекс Музыке и создаст плейлист в вашем аккаунте; на ТВ он появится сам.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedButton(
+            onClick = { runCatching { pickFile.launch(arrayOf("text/*", "text/csv", "application/csv", "application/vnd.ms-excel", "*/*")) } },
+            enabled = !running,
+        ) { Text("Выбрать файл (CSV / TXT)") }
+        Text(
+            "Или вставьте список вручную — по треку на строку, «Исполнитель — Название».",
+            style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         OutlinedTextField(
