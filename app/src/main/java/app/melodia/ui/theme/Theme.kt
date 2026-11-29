@@ -52,6 +52,6 @@ enum class AppTheme(val title: String, val accent: Color, val dark: Boolean = tr
 val LocalIsTv = staticCompositionLocalOf { false }
 
 @Composable
-fun MelodiaTheme(theme: AppTheme = AppTheme.CORAL, content: @Composable () -> Unit) {
+fun MelodiaTheme(theme: AppTheme = AppTheme.OCEAN, content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = theme.colorScheme(), content = content)
 }

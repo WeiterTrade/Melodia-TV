@@ -66,7 +66,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     private val settings = app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
     val theme = mutableStateOf(
-        runCatching { AppTheme.valueOf(settings.getString("theme", null)!!) }.getOrDefault(AppTheme.CORAL)
+        runCatching { AppTheme.valueOf(settings.getString("theme", null)!!) }.getOrDefault(AppTheme.OCEAN)
     )
 
     fun setTheme(t: AppTheme) {
