@@ -34,6 +34,7 @@ import app.melodia.ui.screens.AlbumsScreen
 import app.melodia.ui.screens.ArtistScreen
 import app.melodia.ui.screens.ArtistsScreen
 import app.melodia.ui.screens.DownloadsScreen
+import app.melodia.ui.screens.ImportScreen
 import app.melodia.ui.screens.BooksScreen
 import app.melodia.ui.screens.HomeScreen
 import app.melodia.ui.screens.LoginScreen
@@ -94,6 +95,7 @@ fun AppRoot(vm: MainViewModel) {
                     }
                     Screen.Albums -> AlbumsScreen(vm)
                     Screen.Downloads -> DownloadsScreen(vm)
+                    Screen.Import -> ImportScreen(vm)
                     Screen.Artists -> ArtistsScreen(vm)
                     is Screen.Artist -> ArtistScreen(vm, current.name)
                     is Screen.TrackList -> TrackListScreen(vm, current.title)

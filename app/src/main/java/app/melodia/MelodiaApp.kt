@@ -1,6 +1,11 @@
 package app.melodia
 
+import android.app.ActivityManager
 import android.app.Application
+import coil.ImageLoader
+import coil.ImageLoaderFactory
+import coil.disk.DiskCache
+import coil.memory.MemoryCache
 import app.melodia.data.OfflineStore
 import app.melodia.data.TokenStore
 import app.melodia.data.yandex.YandexAuth
@@ -8,7 +13,7 @@ import app.melodia.data.yandex.YandexProvider
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
-class MelodiaApp : Application() {
+class MelodiaApp : Application(), ImageLoaderFactory {
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
@@ -29,4 +34,19 @@ class MelodiaApp : Application() {
         yandex = YandexProvider(http) { tokens.yandexToken }
         yandexAuth = YandexAuth(http, BuildConfig.YANDEX_CLIENT_ID, BuildConfig.YANDEX_CLIENT_SECRET)
     }
+
+    /** Слабые ТВ-приставки (≈1–2 ГБ ОЗУ): экономим память на картинках. */
+    val isLowRam: Boolean by lazy {
+        val am = getSystemService(ACTIVITY_SERVICE) as ActivityManager
+        am.isLowRamDevice || am.memoryClass <= 192
+    }
+
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .okHttpClient(http)
+        .memoryCache { MemoryCache.Builder(this).maxSizePercent(if (isLowRam) 0.12 else 0.2).build() }
+        .diskCache { DiskCache.Builder().directory(cacheDir.resolve("covers")).maxSizeBytes(64L * 1024 * 1024).build() }
+        .allowRgb565(isLowRam)      // вдвое меньше памяти на обложку
+        .crossfade(false)            // без анимаций появления — меньше работы на слабом железе
+        .respectCacheHeaders(false)  // обложки не меняются, берём из кэша
+        .build()
 }

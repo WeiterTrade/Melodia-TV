@@ -33,15 +33,29 @@ jobs:
           echo "yandex.clientId=${YANDEX_CLIENT_ID}" > local.properties
           echo "yandex.clientSecret=${YANDEX_CLIENT_SECRET}" >> local.properties
 
-      - name: Build debug APK
+      # Необязательно: свой ключ подписи (base64 от .jks) в Secrets → ARMUSIC_KEYSTORE_BASE64
+      - name: Decode signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.ARMUSIC_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/armusic.jks"
+            echo "ARMUSIC_KEYSTORE=$RUNNER_TEMP/armusic.jks" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build release APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon assembleRelease
+        env:
+          ARMUSIC_KEYSTORE_PASSWORD: ${{ secrets.ARMUSIC_KEYSTORE_PASSWORD }}
+          ARMUSIC_KEY_ALIAS: ${{ secrets.ARMUSIC_KEY_ALIAS }}
+          ARMUSIC_KEY_PASSWORD: ${{ secrets.ARMUSIC_KEY_PASSWORD }}
 
       - name: Rename APK
         run: |
           mkdir -p out
-          cp app/build/outputs/apk/debug/app-debug.apk "out/ArMusic-${GITHUB_SHA::7}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "out/ArMusic-${GITHUB_SHA::7}.apk"
 
       - uses: actions/upload-artifact@v4
         with:

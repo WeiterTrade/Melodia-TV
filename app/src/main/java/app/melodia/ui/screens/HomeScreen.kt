@@ -138,7 +138,11 @@ private fun Shelf(vm: MainViewModel, row: HomeRow) {
                 TextButton(onClick = { vm.openTracks("Чарт · Топ-${all.size}", all) }) { Text("Топ-${all.size}") }
             }
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        // Отступы внутри ряда, чтобы увеличенная карточка в фокусе и её рамка не обрезались по краям
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+        ) {
             items(row.items.size) { i ->
                 val modifier = Modifier.width(cardWidth)
                 when (val item = row.items[i]) {

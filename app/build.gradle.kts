@@ -33,10 +33,27 @@ android {
         buildConfigField("String", "YANDEX_CLIENT_SECRET", "\"${localProps.getProperty("yandex.clientSecret", "")}\"")
     }
 
+    // Подпись релиза: свой ключ из GitHub Secrets (тогда обновления ставятся поверх),
+    // а если его нет — стандартный debug-ключ сборщика.
+    val releaseKeystore = System.getenv("ARMUSIC_KEYSTORE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("ARMUSIC_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ARMUSIC_KEY_ALIAS")
+                keyPassword = System.getenv("ARMUSIC_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            isMinifyEnabled = false
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Оптимизированная сборка: R8 + удаление лишних ресурсов — заметно быстрее debug на слабых ТВ
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {

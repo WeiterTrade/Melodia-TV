@@ -79,6 +79,20 @@ fun AccountsScreen(vm: MainViewModel) {
             }
         }
 
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Импорт плейлиста", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Перенести плейлист из VK Музыки, Spotify и других по списку треков",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedButton(onClick = vm::openImport) { Text("Открыть") }
+            }
+        }
+
         Text("Тема оформления", style = MaterialTheme.typography.titleLarge)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),

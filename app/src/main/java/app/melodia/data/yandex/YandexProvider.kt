@@ -230,6 +230,37 @@ class YandexProvider(
         trackCount = o.optInt("trackCount"),
     )
 
+    // ---------- импорт плейлиста ----------
+
+    /** Создаёт приватный плейлист в аккаунте и добавляет в него треки. */
+    fun createPlaylistWith(title: String, tracks: List<Track>): Playlist {
+        val uid = account().uid
+        val created = post("/users/$uid/playlists/create", mapOf("title" to title, "visibility" to "private"))
+            .getJSONObject("result")
+        val kind = created.getLong("kind")
+        var revision = created.optInt("revision", 1)
+        // Добавляем порциями, чтобы не упереться в ограничения запроса
+        tracks.filter { it.albumId != null }.chunked(100).forEach { chunk ->
+            val items = JSONArray()
+            chunk.forEach { items.put(JSONObject().put("id", it.id).put("albumId", it.albumId)) }
+            val diff = JSONArray().put(JSONObject().put("op", "insert").put("at", 0).put("tracks", items))
+            val res = post(
+                "/users/$uid/playlists/$kind/change-relative",
+                mapOf("diff" to diff.toString(), "revision" to revision.toString()),
+            ).getJSONObject("result")
+            revision = res.optInt("revision", revision + 1)
+        }
+        return parsePlaylist(created, uid)
+    }
+
+    /** Лучшее совпадение для строки «Исполнитель — Название». */
+    fun findTrack(line: String): Track? {
+        val q = URLEncoder.encode(line, "UTF-8")
+        val r = get("/search?text=$q&type=track&page=0").optJSONObject("result")
+        return (r?.optJSONObject("tracks")?.optJSONArray("results") ?: JSONArray()).objects()
+            .firstNotNullOfOrNull(::parseTrack)
+    }
+
     /** Поиск сразу по трекам, исполнителям и альбомам. */
     fun searchAll(query: String): SearchResult {
         val q = URLEncoder.encode(query, "UTF-8")
@@ -296,7 +327,7 @@ class YandexProvider(
         return uri?.let(::coverUrl)
     }
 
-    private fun coverUrl(uri: String) = "https://" + uri.replace("%%", "400x400")
+    private fun coverUrl(uri: String) = "https://" + uri.replace("%%", "300x300")
 
     private fun get(path: String) = request(Request.Builder().url(BASE + path))
 

@@ -41,6 +41,7 @@ sealed interface Screen {
     data object Books : Screen
     data object Albums : Screen
     data object Downloads : Screen
+    data object Import : Screen
     data object Artists : Screen
     data class Artist(val name: String) : Screen
     data object Accounts : Screen
@@ -71,6 +72,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val trackList = mutableStateOf<Load<List<Track>>>(Load.Idle)
     val searchResults = mutableStateOf<Load<SearchResult>>(Load.Idle)
     /** Трек, для которого открыто меню действий (долгое нажатие / «⋮»). */
+    val importStatus = mutableStateOf<String?>(null)
+    val importRunning = mutableStateOf(false)
     val menuTrack = mutableStateOf<Track?>(null)
     private var currentQueue: List<Track> = emptyList()
     val message = mutableStateOf<String?>(null)
@@ -329,6 +332,46 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openDownloads() = open(Screen.Downloads)
+
+    fun openImport() { importStatus.value = null; open(Screen.Import) }
+
+    /**
+     * Импорт: каждая строка списка ищется в Яндекс Музыке, найденные треки
+     * складываются в новый плейлист вашего аккаунта (порядок сохраняется).
+     */
+    fun importPlaylist(title: String, text: String) {
+        val lines = text.lines()
+            .map { it.trim().trimStart('-', '•', '*', ' ').replace(Regex("^\\d+[.)]\\s*"), "") }
+            .filter { it.length >= 2 }
+            .distinct()
+        if (lines.isEmpty()) { importStatus.value = "Список пуст"; return }
+        if (importRunning.value) return
+        importRunning.value = true
+        viewModelScope.launch {
+            val found = mutableListOf<Track>()
+            val missed = mutableListOf<String>()
+            lines.forEachIndexed { i, line ->
+                importStatus.value = "Ищу ${i + 1} из ${lines.size}: $line"
+                val t = runCatching { io { yandex.findTrack(line) } }.getOrNull()
+                if (t != null && found.none { it.id == t.id }) found += t else if (t == null) missed += line
+            }
+            importStatus.value = if (found.isEmpty()) {
+                "Ничего не найдено"
+            } else try {
+                // в API треки вставляются в начало, поэтому передаём в обратном порядке
+                io { yandex.createPlaylistWith(title.ifBlank { "Импорт" }, found.reversed()) }
+                loadHome()
+                buildString {
+                    append("Готово: плейлист «${title.ifBlank { "Импорт" }}», найдено ${found.size} из ${lines.size}.")
+                    if (missed.isNotEmpty()) append("\nНе найдено: ").append(missed.take(10).joinToString("; "))
+                    if (missed.size > 10) append(" и ещё ${missed.size - 10}")
+                }
+            } catch (e: Exception) {
+                "Не удалось создать плейлист: ${e.readable()}"
+            }
+            importRunning.value = false
+        }
+    }
 
     fun currentTrack(): Track? = player.state.value.mediaId?.let { id ->
         currentQueue.find { it.id == id } ?: offlineTracks.value.find { it.id == id }
