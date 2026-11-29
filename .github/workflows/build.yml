@@ -52,11 +52,20 @@ jobs:
       - name: Build release APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          set -o pipefail
+          ./gradlew --no-daemon assembleRelease 2>&1 | tee build.log
         env:
           ARMUSIC_KEYSTORE_PASSWORD: ${{ secrets.ARMUSIC_KEYSTORE_PASSWORD }}
           ARMUSIC_KEY_ALIAS: ${{ secrets.ARMUSIC_KEY_ALIAS }}
           ARMUSIC_KEY_PASSWORD: ${{ secrets.ARMUSIC_KEY_PASSWORD }}
+
+      # При сбое — ошибки компиляции в сводку (видны во вкладке Actions без скачивания лога)
+      - name: Report build errors
+        if: failure()
+        run: |
+          grep -E "^e: |error:|What went wrong|ERROR:" -A2 build.log | head -40 | while IFS= read -r line; do
+            [ -n "$line" ] && echo "::error::${line}"
+          done || true
 
       - name: Rename APK
         run: |
