@@ -30,7 +30,7 @@ class YandexAuth(
         val body = FormBody.Builder()
             .add("client_id", clientId)
             .add("device_id", UUID.randomUUID().toString().replace("-", ""))
-            .add("device_name", "Melodia TV")
+            .add("device_name", "ArMusic TV")
             .build()
         val json = call(Request.Builder().url("$OAUTH/device/code").post(body).build())
         return DeviceCode(

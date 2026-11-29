@@ -1,6 +1,7 @@
 package app.melodia.data.yandex
 
 import app.melodia.data.Account
+import app.melodia.data.Album
 import app.melodia.data.ApiException
 import app.melodia.data.MusicProvider
 import app.melodia.data.Playlist
@@ -83,6 +84,40 @@ class YandexProvider(
         val results = res?.optJSONObject("tracks")?.optJSONArray("results") ?: JSONArray()
         return results.objects().mapNotNull(::parseTrack)
     }
+
+    // ---------- аудиокниги (альбомы каталога Яндекс Музыки с типом audiobook) ----------
+
+    fun likedAudiobooks(): List<Album> {
+        val uid = account().uid
+        val arr = get("/users/$uid/likes/albums?rich=true").optJSONArray("result") ?: JSONArray()
+        return arr.objects().mapNotNull { it.optJSONObject("album") ?: it }.filter(::isAudiobook).map(::parseAlbum)
+    }
+
+    fun searchAudiobooks(query: String): List<Album> {
+        val q = URLEncoder.encode(query, "UTF-8")
+        val res = get("/search?text=$q&type=album&page=0").optJSONObject("result")
+        val results = res?.optJSONObject("albums")?.optJSONArray("results") ?: JSONArray()
+        return results.objects().filter(::isAudiobook).map(::parseAlbum)
+    }
+
+    /** Главы книги — это треки альбома, по всем томам по порядку. */
+    fun albumTracks(albumId: String): List<Track> {
+        val volumes = get("/albums/$albumId/with-tracks").getJSONObject("result").optJSONArray("volumes") ?: JSONArray()
+        return (0 until volumes.length()).flatMap { v ->
+            volumes.optJSONArray(v)?.objects().orEmpty().mapNotNull(::parseTrack)
+        }
+    }
+
+    private fun isAudiobook(o: JSONObject): Boolean =
+        o.optString("type") == "audiobook" || o.optString("metaType") == "audiobook"
+
+    private fun parseAlbum(o: JSONObject) = Album(
+        id = o.optString("id"),
+        title = o.optString("title"),
+        artist = o.optJSONArray("artists")?.objects()?.joinToString(", ") { it.optString("name") }.orEmpty(),
+        coverUrl = o.optString("coverUri").takeIf { it.isNotBlank() }?.let(::coverUrl),
+        trackCount = o.optInt("trackCount"),
+    )
 
     override fun streamUrl(trackId: String): String {
         val variants = get("/tracks/$trackId/download-info").getJSONArray("result").objects()

@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.melodia.MelodiaApp
 import app.melodia.data.Account
+import app.melodia.data.Album
 import app.melodia.data.ApiException
 import app.melodia.data.Playlist
 import app.melodia.data.Track
@@ -29,6 +30,7 @@ sealed interface Load<out T> {
 sealed interface Screen {
     data object Home : Screen
     data object Search : Screen
+    data object Books : Screen
     data object Accounts : Screen
     data object Player : Screen
     data class TrackList(val title: String) : Screen
@@ -57,6 +59,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val trackList = mutableStateOf<Load<List<Track>>>(Load.Idle)
     val searchResults = mutableStateOf<Load<List<Track>>>(Load.Idle)
     val message = mutableStateOf<String?>(null)
+    val myBooks = mutableStateOf<Load<List<Album>>>(Load.Idle)
+    val bookResults = mutableStateOf<Load<List<Album>>>(Load.Idle)
 
     val deviceLoginAvailable get() = melodia.yandexAuth.isConfigured
 
@@ -164,6 +168,21 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             trackList.value = try { Load.Ok(io(loader)) } catch (e: Exception) { Load.Err(e.readable()) }
         }
     }
+
+    fun loadMyBooks() = viewModelScope.launch {
+        myBooks.value = Load.Loading
+        myBooks.value = try { Load.Ok(io { yandex.likedAudiobooks() }) } catch (e: Exception) { Load.Err(e.readable()) }
+    }
+
+    fun searchBooks(query: String) {
+        if (query.isBlank()) return
+        viewModelScope.launch {
+            bookResults.value = Load.Loading
+            bookResults.value = try { Load.Ok(io { yandex.searchAudiobooks(query) }) } catch (e: Exception) { Load.Err(e.readable()) }
+        }
+    }
+
+    fun openBook(a: Album) = openList(a.title) { yandex.albumTracks(a.id) }
 
     fun search(query: String) {
         if (query.isBlank()) return

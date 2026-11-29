@@ -21,6 +21,14 @@ data class Playlist(
     val coverUrl: String?,
 )
 
+data class Album(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val coverUrl: String?,
+    val trackCount: Int,
+)
+
 data class Account(
     val uid: Long,
     val displayName: String,

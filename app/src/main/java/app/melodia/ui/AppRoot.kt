@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import app.melodia.ui.screens.AccountsScreen
+import app.melodia.ui.screens.BooksScreen
 import app.melodia.ui.screens.HomeScreen
 import app.melodia.ui.screens.LoginScreen
 import app.melodia.ui.screens.MiniPlayer
@@ -41,6 +43,7 @@ private data class Tab(val screen: Screen, val label: String, val icon: ImageVec
 private val tabs = listOf(
     Tab(Screen.Home, "Главная", Icons.Default.Home),
     Tab(Screen.Search, "Поиск", Icons.Default.Search),
+    Tab(Screen.Books, "Книги", Icons.Default.MenuBook),
     Tab(Screen.Accounts, "Профиль", Icons.Default.AccountCircle),
 )
 
@@ -72,6 +75,7 @@ fun AppRoot(vm: MainViewModel) {
                 when (current) {
                     Screen.Home -> HomeScreen(vm)
                     Screen.Search -> SearchScreen(vm)
+                    Screen.Books -> BooksScreen(vm)
                     Screen.Accounts -> AccountsScreen(vm)
                     Screen.Player -> NowPlayingScreen(vm.player)
                     is Screen.TrackList -> TrackListScreen(vm, current.title)
