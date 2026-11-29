@@ -96,7 +96,7 @@ fun ArtistScreen(vm: MainViewModel, name: String) {
                     itemsIndexed(page.popularTracks.take(10), key = { i, t -> "t$i:${t.id}" }, span = { _, _ -> GridItemSpan(maxLineSpan) }) { i, t ->
                         TrackRow(
                             t, onClick = { vm.play(page.popularTracks, i) },
-                            liked = t.id in vm.likedIds.value, onLike = { vm.toggleLike(t.id) },
+                            liked = t.id in vm.likedIds.value, onLike = { vm.toggleLike(t.id) }, onLongClick = { vm.showMenu(t) },
                         )
                     }
                 }

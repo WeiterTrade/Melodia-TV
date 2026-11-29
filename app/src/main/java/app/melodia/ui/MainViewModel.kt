@@ -17,6 +17,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import app.melodia.data.ApiException
 import app.melodia.data.Playlist
+import app.melodia.data.SearchResult
 import app.melodia.data.Track
 import app.melodia.data.yandex.YandexAuth
 import app.melodia.player.PlayerController
@@ -68,7 +69,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val home = mutableStateOf<Load<HomeData>>(Load.Idle)
     val trackList = mutableStateOf<Load<List<Track>>>(Load.Idle)
-    val searchResults = mutableStateOf<Load<List<Track>>>(Load.Idle)
+    val searchResults = mutableStateOf<Load<SearchResult>>(Load.Idle)
+    /** Трек, для которого открыто меню действий (долгое нажатие / «⋮»). */
+    val menuTrack = mutableStateOf<Track?>(null)
+    private var currentQueue: List<Track> = emptyList()
     val message = mutableStateOf<String?>(null)
     val rows = mutableStateOf<List<HomeRow>>(emptyList())
     private val recent = mutableStateOf<List<Track>>(emptyList())
@@ -326,6 +330,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openDownloads() = open(Screen.Downloads)
 
+    fun currentTrack(): Track? = player.state.value.mediaId?.let { id ->
+        currentQueue.find { it.id == id } ?: offlineTracks.value.find { it.id == id }
+    }
+
+    fun showMenu(t: Track?) { menuTrack.value = t }
+
+    fun openArtistById(id: String, name: String) = openArtist(Artist(id, name, null))
+
+    fun openAlbumById(id: String, title: String) = openList(title) { yandex.albumTracks(id) }
+
     fun openAlbum(a: Album) = openList(a.title) { yandex.albumTracks(a.id) }
 
     fun openPlaylist(p: Playlist) = openList(p.title) { yandex.playlistTracks(p) }
@@ -357,13 +371,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (query.isBlank()) return
         viewModelScope.launch {
             searchResults.value = Load.Loading
-            searchResults.value = try { Load.Ok(io { yandex.search(query) }) } catch (e: Exception) { Load.Err(e.readable()) }
+            searchResults.value = try { Load.Ok(io { yandex.searchAll(query) }) } catch (e: Exception) { Load.Err(e.readable()) }
         }
     }
 
     fun playWave() = viewModelScope.launch {
         try {
             val tracks = io { yandex.myWave() }
+            currentQueue = tracks
             player.play(tracks)
             open(Screen.Player)
         } catch (e: Exception) {
@@ -375,6 +390,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val queue = if (shuffle) tracks.shuffled() else tracks
         val start = if (shuffle) 0 else index
         queue.getOrNull(start)?.let(::rememberPlayed)
+        currentQueue = queue
         player.play(queue, start)
         open(Screen.Player)
     }

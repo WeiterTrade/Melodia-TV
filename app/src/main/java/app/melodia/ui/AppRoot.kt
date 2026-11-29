@@ -41,6 +41,7 @@ import app.melodia.ui.screens.MiniPlayer
 import app.melodia.ui.screens.NowPlayingScreen
 import app.melodia.ui.screens.SearchScreen
 import app.melodia.ui.screens.TrackListScreen
+import app.melodia.ui.screens.TrackMenu
 import app.melodia.ui.theme.LocalIsTv
 
 private data class Tab(val screen: Screen, val label: String, val icon: ImageVector)
@@ -84,9 +85,12 @@ fun AppRoot(vm: MainViewModel) {
                     Screen.Accounts -> AccountsScreen(vm)
                     Screen.Player -> {
                         val id = vm.player.state.value.mediaId
-                        NowPlayingScreen(vm.player, liked = id != null && id in vm.likedIds.value) {
-                            id?.let(vm::toggleLike)
-                        }
+                        NowPlayingScreen(
+                            vm.player,
+                            liked = id != null && id in vm.likedIds.value,
+                            onLike = { id?.let(vm::toggleLike) },
+                            onMenu = { vm.showMenu(vm.currentTrack()) },
+                        )
                     }
                     Screen.Albums -> AlbumsScreen(vm)
                     Screen.Downloads -> DownloadsScreen(vm)
@@ -97,6 +101,7 @@ fun AppRoot(vm: MainViewModel) {
             }
         }
         val showMini = current != Screen.Player
+        TrackMenu(vm)
 
         if (wide) {
             Scaffold(snackbarHost = { SnackbarHost(snackbar) }) { pad ->

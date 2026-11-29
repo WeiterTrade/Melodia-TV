@@ -11,6 +11,8 @@ data class Track(
     val durationMs: Long,
     val available: Boolean,
     val source: Source,
+    val artistId: String? = null,
+    val albumId: String? = null,
 )
 
 data class Playlist(
@@ -49,6 +51,13 @@ sealed interface HomeItem {
     data class AlbumItem(val album: Album) : HomeItem
     data class TrackItem(val track: Track, val queue: List<Track>, val index: Int) : HomeItem
 }
+
+data class SearchResult(
+    val tracks: List<Track>,
+    val artists: List<Artist>,
+    val albums: List<Album>,
+    val bestIsArtist: Boolean,
+)
 
 data class Account(
     val uid: Long,

@@ -1,5 +1,8 @@
 package app.melodia.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -56,8 +59,14 @@ fun TickWhilePlaying(player: PlayerController) {
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun NowPlayingScreen(player: PlayerController, liked: Boolean = false, onLike: (() -> Unit)? = null) {
+fun NowPlayingScreen(
+    player: PlayerController,
+    liked: Boolean = false,
+    onLike: (() -> Unit)? = null,
+    onMenu: (() -> Unit)? = null,
+) {
     val s = player.state.value
     val tv = LocalIsTv.current
     val playFocus = remember { FocusRequester() }
@@ -89,6 +98,9 @@ fun NowPlayingScreen(player: PlayerController, liked: Boolean = false, onLike: (
                 }
                 Ctl(Icons.Default.Forward10, "+10 с") { player.seekBy(10_000) }
                 Ctl(Icons.Default.SkipNext, "Вперёд") { player.next() }
+            }
+            // Сердечко и меню — отдельной строкой, чтобы кнопки помещались на узком экране телефона
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (onLike != null && s.mediaId != null) {
                     IconButton(onClick = onLike, modifier = Modifier.size(52.dp)) {
                         Icon(
@@ -98,6 +110,9 @@ fun NowPlayingScreen(player: PlayerController, liked: Boolean = false, onLike: (
                             tint = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         )
                     }
+                }
+                if (onMenu != null && s.mediaId != null) {
+                    Ctl(Icons.Default.MoreVert, "Меню трека") { onMenu() }
                 }
             }
         }
@@ -110,7 +125,7 @@ fun NowPlayingScreen(player: PlayerController, liked: Boolean = false, onLike: (
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(48.dp),
         ) {
-            Cover(s.artworkUrl, Modifier.weight(1f).aspectRatio(1f, matchHeightConstraintsFirst = true))
+            Cover(s.artworkUrl, Modifier.weight(1f).aspectRatio(1f, matchHeightConstraintsFirst = true).menuOnLongPress(onMenu))
             info(Modifier.weight(1f))
         }
     } else {
@@ -119,7 +134,7 @@ fun NowPlayingScreen(player: PlayerController, liked: Boolean = false, onLike: (
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
-            Cover(s.artworkUrl, Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f))
+            Cover(s.artworkUrl, Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f).menuOnLongPress(onMenu))
             Spacer(Modifier.size(24.dp))
             info(Modifier.widthIn(max = 480.dp))
         }
@@ -150,3 +165,8 @@ fun MiniPlayer(player: PlayerController, onOpen: () -> Unit) {
         }
     }
 }
+
+/** Долгое нажатие на обложку открывает меню трека (на телефоне). */
+@OptIn(ExperimentalFoundationApi::class)
+private fun Modifier.menuOnLongPress(onMenu: (() -> Unit)?): Modifier =
+    if (onMenu == null) this else this.combinedClickable(onClick = {}, onLongClick = onMenu)

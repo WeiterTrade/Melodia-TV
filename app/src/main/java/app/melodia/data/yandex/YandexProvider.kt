@@ -9,6 +9,7 @@ import app.melodia.data.HomeRow
 import app.melodia.data.ApiException
 import app.melodia.data.MusicProvider
 import app.melodia.data.Playlist
+import app.melodia.data.SearchResult
 import app.melodia.data.Source
 import app.melodia.data.Track
 import okhttp3.FormBody
@@ -229,6 +230,19 @@ class YandexProvider(
         trackCount = o.optInt("trackCount"),
     )
 
+    /** Поиск сразу по трекам, исполнителям и альбомам. */
+    fun searchAll(query: String): SearchResult {
+        val q = URLEncoder.encode(query, "UTF-8")
+        val r = get("/search?text=$q&type=all&page=0").optJSONObject("result") ?: JSONObject()
+        fun section(name: String) = (r.optJSONObject(name)?.optJSONArray("results") ?: JSONArray()).objects()
+        return SearchResult(
+            tracks = section("tracks").mapNotNull(::parseTrack),
+            artists = section("artists").map(::parseArtist),
+            albums = section("albums").map(::parseAlbum),
+            bestIsArtist = r.optJSONObject("best")?.optString("type") == "artist",
+        )
+    }
+
     override fun streamUrl(trackId: String): String {
         val variants = get("/tracks/$trackId/download-info").getJSONArray("result").objects()
         val best = variants.filter { it.optString("codec") == "mp3" }
@@ -269,6 +283,8 @@ class YandexProvider(
             durationMs = o.optLong("durationMs"),
             available = o.optBoolean("available", true),
             source = Source.YANDEX,
+            artistId = o.optJSONArray("artists")?.optJSONObject(0)?.optString("id")?.ifBlank { null },
+            albumId = o.optJSONArray("albums")?.optJSONObject(0)?.optString("id")?.ifBlank { null },
         )
     }
 

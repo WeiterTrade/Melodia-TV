@@ -2,6 +2,14 @@ package app.melodia.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.Key
+import androidx.compose.material3.ripple
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -50,23 +58,37 @@ import coil.compose.AsyncImage
  * Кликабельная плашка, которая заметно подсвечивается при фокусе с пульта:
  * увеличивается и получает рамку. На телефоне ведёт себя как обычная кнопка.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FocusSurface(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(14.dp),
+    onLongClick: (() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val scale by animateFloatAsState(if (focused) 1.05f else 1f, label = "focusScale")
     Surface(
-        onClick = onClick,
-        modifier = modifier.graphicsLayer { scaleX = scale; scaleY = scale },
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            // Кнопка «Меню» на пульте открывает меню действий, как долгое нажатие
+            .onKeyEvent { e ->
+                if (onLongClick != null && e.key == Key.Menu && e.type == KeyEventType.KeyUp) {
+                    onLongClick(); true
+                } else false
+            }
+            .clip(shape)
+            .combinedClickable(
+                interactionSource = source,
+                indication = ripple(),
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
         shape = shape,
         color = if (focused) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface,
         border = if (focused) BorderStroke(3.dp, MaterialTheme.colorScheme.primary) else null,
-        interactionSource = source,
     ) { content() }
 }
 
@@ -108,10 +130,11 @@ fun TrackRow(
     modifier: Modifier = Modifier,
     liked: Boolean? = null,
     onLike: (() -> Unit)? = null,
+    onLongClick: (() -> Unit)? = null,
 ) {
     val tv = LocalIsTv.current
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-    FocusSurface(onClick, Modifier.weight(1f)) {
+    FocusSurface(onClick, Modifier.weight(1f), onLongClick = onLongClick) {
         Row(
             Modifier.padding(horizontal = 12.dp, vertical = if (tv) 10.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
