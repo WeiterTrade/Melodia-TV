@@ -134,11 +134,33 @@ class YandexProvider(
         return arr.objects().mapNotNull { it.optJSONObject("album") ?: it }.filter(::isAudiobook).map(::parseAlbum)
     }
 
+    /**
+     * Поиск аудиокниг. Яндекс может отдавать книги в разных разделах ответа и по-разному
+     * их помечать, поэтому собираем альбомы из всех разделов поиска, оставляем похожие
+     * на книги, а если таких нет — показываем все найденные альбомы.
+     */
     fun searchAudiobooks(query: String): List<Album> {
         val q = URLEncoder.encode(query, "UTF-8")
-        val res = get("/search?text=$q&type=album&page=0").optJSONObject("result")
-        val results = res?.optJSONObject("albums")?.optJSONArray("results") ?: JSONArray()
-        return results.objects().filter(::isAudiobook).map(::parseAlbum)
+        val found = LinkedHashMap<String, Pair<JSONObject, Boolean>>() // id -> (альбом, из «книжного» раздела)
+        for (type in listOf("all", "album", "audiobook")) {
+            val res = runCatching { get("/search?text=$q&type=$type&page=0").optJSONObject("result") }.getOrNull() ?: continue
+            val keys = res.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val section = res.optJSONObject(key) ?: continue
+                val bookSection = key.contains("book", ignoreCase = true)
+                val items = section.optJSONArray("results") ?: continue
+                items.objects().forEach { raw ->
+                    val o = raw.optJSONObject("album") ?: raw
+                    if (o.has("trackCount") || bookSection) {
+                        val id = o.optString("id")
+                        if (id.isNotBlank()) found[id] = o to (bookSection || (found[id]?.second ?: false))
+                    }
+                }
+            }
+        }
+        val books = found.values.filter { (o, fromBookSection) -> fromBookSection || isAudiobook(o) }
+        return (books.ifEmpty { found.values.toList() }).map { parseAlbum(it.first) }
     }
 
     /** Главы книги — это треки альбома, по всем томам по порядку. */
@@ -149,8 +171,14 @@ class YandexProvider(
         }
     }
 
-    private fun isAudiobook(o: JSONObject): Boolean =
-        o.optString("type") == "audiobook" || o.optString("metaType") == "audiobook"
+    /** Признаки книги в разных полях ответа: тип, метатип, жанр. */
+    private fun isAudiobook(o: JSONObject): Boolean {
+        val marks = listOf("type", "metaType", "albumType", "contentType", "genre")
+            .map { o.optString(it).lowercase() }
+        return marks.any { m ->
+            "book" in m || "audiobook" in m || "fiction" in m || "literature" in m || "litres" in m
+        }
+    }
 
     private fun parseAlbum(o: JSONObject) = Album(
         id = o.optString("id"),
