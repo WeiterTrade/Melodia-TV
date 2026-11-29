@@ -1,0 +1,43 @@
+package app.melodia.data
+
+/** Источник контента. Новые сервисы добавляются сюда и реализуют [MusicProvider]. */
+enum class Source { YANDEX }
+
+data class Track(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val coverUrl: String?,
+    val durationMs: Long,
+    val available: Boolean,
+    val source: Source,
+)
+
+data class Playlist(
+    val ownerUid: Long,
+    val kind: Long,
+    val title: String,
+    val trackCount: Int,
+    val coverUrl: String?,
+)
+
+data class Account(
+    val uid: Long,
+    val displayName: String,
+    val hasSubscription: Boolean,
+)
+
+/** Общий интерфейс музыкального сервиса — UI работает только с ним. */
+interface MusicProvider {
+    val source: Source
+    fun account(): Account
+    fun myWave(): List<Track>
+    fun likedTracks(): List<Track>
+    fun playlists(): List<Playlist>
+    fun playlistTracks(playlist: Playlist): List<Track>
+    fun search(query: String): List<Track>
+    /** Прямая ссылка на поток для воспроизведения (выдаётся сервисом по правам аккаунта). */
+    fun streamUrl(trackId: String): String
+}
+
+class ApiException(val code: Int, message: String) : Exception(message)

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Баннер 320x180 для лаунчера Android TV -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path android:fillColor="#FF1B1B22" android:pathData="M0,0h320v180h-320z" />
+    <path android:fillColor="#33FF7A45" android:pathData="M0,120 Q80,80 160,120 T320,120 L320,180 L0,180 Z" />
+    <path android:fillColor="#FFFF7A45"
+        android:pathData="M136,52 L184,43 L184,106 A13,13 0 1,1 175,94 L175,62 L145,68 L145,115 A13,13 0 1,1 136,103 Z" />
+</vector>

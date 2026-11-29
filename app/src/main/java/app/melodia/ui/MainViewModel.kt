@@ -1,0 +1,190 @@
+package app.melodia.ui
+
+import android.app.Application
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.melodia.MelodiaApp
+import app.melodia.data.Account
+import app.melodia.data.ApiException
+import app.melodia.data.Playlist
+import app.melodia.data.Track
+import app.melodia.data.yandex.YandexAuth
+import app.melodia.player.PlayerController
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+sealed interface Load<out T> {
+    data object Idle : Load<Nothing>
+    data object Loading : Load<Nothing>
+    data class Ok<T>(val value: T) : Load<T>
+    data class Err(val message: String) : Load<Nothing>
+}
+
+sealed interface Screen {
+    data object Home : Screen
+    data object Search : Screen
+    data object Accounts : Screen
+    data object Player : Screen
+    data class TrackList(val title: String) : Screen
+}
+
+sealed interface LoginState {
+    data object Idle : LoginState
+    data object Requesting : LoginState
+    data class WaitingForUser(val code: YandexAuth.DeviceCode) : LoginState
+    data class Error(val message: String) : LoginState
+}
+
+data class HomeData(val account: Account, val playlists: List<Playlist>)
+
+class MainViewModel(app: Application) : AndroidViewModel(app) {
+    private val melodia = app as MelodiaApp
+    private val yandex = melodia.yandex
+
+    val player = PlayerController(app)
+
+    val loggedIn = mutableStateOf(melodia.tokens.yandexToken != null)
+    val login = mutableStateOf<LoginState>(LoginState.Idle)
+    val stack = mutableStateListOf<Screen>(Screen.Home)
+
+    val home = mutableStateOf<Load<HomeData>>(Load.Idle)
+    val trackList = mutableStateOf<Load<List<Track>>>(Load.Idle)
+    val searchResults = mutableStateOf<Load<List<Track>>>(Load.Idle)
+    val message = mutableStateOf<String?>(null)
+
+    val deviceLoginAvailable get() = melodia.yandexAuth.isConfigured
+
+    private var loginJob: Job? = null
+
+    init {
+        if (loggedIn.value) loadHome()
+    }
+
+    // ---------- навигация ----------
+
+    val current: Screen get() = stack.last()
+
+    fun openTab(screen: Screen) {
+        stack.clear()
+        stack.add(screen)
+    }
+
+    fun open(screen: Screen) {
+        stack.add(screen)
+    }
+
+    fun back(): Boolean {
+        if (stack.size <= 1) return false
+        stack.removeAt(stack.lastIndex)
+        return true
+    }
+
+    // ---------- вход ----------
+
+    fun startDeviceLogin() {
+        loginJob?.cancel()
+        loginJob = viewModelScope.launch {
+            login.value = LoginState.Requesting
+            try {
+                val code = io { melodia.yandexAuth.requestCode() }
+                login.value = LoginState.WaitingForUser(code)
+                val deadline = System.currentTimeMillis() + code.expiresInSec * 1000L
+                while (System.currentTimeMillis() < deadline) {
+                    delay(code.intervalSec * 1000L)
+                    val token = io { melodia.yandexAuth.poll(code) }
+                    if (token != null) {
+                        saveToken(token)
+                        return@launch
+                    }
+                }
+                login.value = LoginState.Error("Код истёк. Попробуйте ещё раз.")
+            } catch (e: Exception) {
+                login.value = LoginState.Error(e.readable())
+            }
+        }
+    }
+
+    fun saveToken(token: String) {
+        val t = token.trim()
+        if (t.isEmpty()) return
+        melodia.tokens.yandexToken = t
+        yandex.resetSession()
+        login.value = LoginState.Idle
+        loggedIn.value = true
+        openTab(Screen.Home)
+        loadHome()
+    }
+
+    fun logout() {
+        loginJob?.cancel()
+        melodia.tokens.yandexToken = null
+        yandex.resetSession()
+        home.value = Load.Idle
+        loggedIn.value = false
+    }
+
+    // ---------- данные ----------
+
+    fun loadHome() = viewModelScope.launch {
+        home.value = Load.Loading
+        home.value = try {
+            Load.Ok(io { HomeData(yandex.account(), yandex.playlists()) })
+        } catch (e: Exception) {
+            if (e is ApiException && e.code == 401) logout()
+            Load.Err(e.readable())
+        }
+    }
+
+    fun openLiked() = openList("Мне нравится") { yandex.likedTracks() }
+
+    fun openPlaylist(p: Playlist) = openList(p.title) { yandex.playlistTracks(p) }
+
+    private fun openList(title: String, loader: () -> List<Track>) {
+        open(Screen.TrackList(title))
+        viewModelScope.launch {
+            trackList.value = Load.Loading
+            trackList.value = try { Load.Ok(io(loader)) } catch (e: Exception) { Load.Err(e.readable()) }
+        }
+    }
+
+    fun search(query: String) {
+        if (query.isBlank()) return
+        viewModelScope.launch {
+            searchResults.value = Load.Loading
+            searchResults.value = try { Load.Ok(io { yandex.search(query) }) } catch (e: Exception) { Load.Err(e.readable()) }
+        }
+    }
+
+    fun playWave() = viewModelScope.launch {
+        try {
+            val tracks = io { yandex.myWave() }
+            player.play(tracks)
+            open(Screen.Player)
+        } catch (e: Exception) {
+            message.value = e.readable()
+        }
+    }
+
+    fun play(tracks: List<Track>, index: Int, shuffle: Boolean = false) {
+        if (shuffle) player.play(tracks.shuffled()) else player.play(tracks, index)
+        open(Screen.Player)
+    }
+
+    override fun onCleared() {
+        player.release()
+        super.onCleared()
+    }
+
+    private suspend fun <T> io(block: () -> T): T = withContext(Dispatchers.IO) { block() }
+
+    private fun Exception.readable(): String = when {
+        this is ApiException && code == 401 -> "Сессия истекла, войдите заново"
+        this is java.net.UnknownHostException -> "Нет подключения к интернету"
+        else -> message ?: javaClass.simpleName
+    }
+}

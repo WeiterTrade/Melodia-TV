@@ -1,0 +1,108 @@
+package app.melodia.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.dp
+import app.melodia.data.Track
+import app.melodia.ui.Load
+import app.melodia.ui.MainViewModel
+import app.melodia.ui.components.ErrorBox
+import app.melodia.ui.components.Loading
+import app.melodia.ui.components.TrackRow
+import app.melodia.ui.theme.LocalIsTv
+
+@Composable
+fun TrackListScreen(vm: MainViewModel, title: String) {
+    when (val s = vm.trackList.value) {
+        Load.Idle, Load.Loading -> Loading()
+        is Load.Err -> ErrorBox(s.message)
+        is Load.Ok -> {
+            val first = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+            Tracks(
+                tracks = s.value,
+                header = {
+                    Text(title, style = MaterialTheme.typography.headlineSmall)
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(onClick = { vm.play(s.value, 0) }, Modifier.focusRequester(first)) {
+                            Icon(Icons.Default.PlayArrow, null); Text(" Слушать")
+                        }
+                        OutlinedButton(onClick = { vm.play(s.value, 0, shuffle = true) }) {
+                            Icon(Icons.Default.Shuffle, null); Text(" Перемешать")
+                        }
+                    }
+                },
+                onClick = { i -> vm.play(s.value, i) },
+            )
+        }
+    }
+}
+
+@Composable
+fun SearchScreen(vm: MainViewModel) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val results = vm.searchResults.value
+    Tracks(
+        tracks = (results as? Load.Ok)?.value.orEmpty(),
+        header = {
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Трек или исполнитель") },
+                leadingIcon = { Icon(Icons.Default.Search, null) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { vm.search(query) }),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            when (results) {
+                Load.Loading -> Text("Ищу…")
+                is Load.Err -> Text(results.message, color = MaterialTheme.colorScheme.error)
+                is Load.Ok -> if (results.value.isEmpty()) Text("Ничего не найдено")
+                else -> {}
+            }
+        },
+        onClick = { i -> (results as? Load.Ok)?.let { vm.play(it.value, i) } },
+    )
+}
+
+@Composable
+private fun Tracks(tracks: List<Track>, header: @Composable () -> Unit, onClick: (Int) -> Unit) {
+    val tv = LocalIsTv.current
+    LazyColumn(
+        contentPadding = PaddingValues(if (tv) 32.dp else 16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        item { androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { header() } }
+        itemsIndexed(tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
+            TrackRow(t, onClick = { onClick(i) })
+        }
+    }
+}
