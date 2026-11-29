@@ -58,7 +58,7 @@ fun HomeScreen(vm: MainViewModel) {
             Box(Modifier.weight(1f)) { ErrorBox(h.message) { vm.loadHome() } }
             // Без интернета можно слушать скачанное
             if (vm.offlineTracks.value.isNotEmpty()) {
-                BigAction("Скачанное", Icons.Default.DownloadDone, Modifier.padding(bottom = 32.dp)) { vm.openDownloads() }
+                BigAction("Офлайн", Icons.Default.DownloadDone, Modifier.padding(bottom = 32.dp)) { vm.openDownloads() }
             }
         }
         is Load.Ok -> {
@@ -92,7 +92,7 @@ fun HomeScreen(vm: MainViewModel) {
                             BigAction("Альбомы", Icons.Default.Album) { vm.openAlbums() }
                             BigAction("Исполнители", Icons.Default.Person) { vm.openArtists() }
                             if (data.account.hasSubscription || vm.offlineTracks.value.isNotEmpty()) {
-                                BigAction("Скачанное", Icons.Default.DownloadDone) { vm.openDownloads() }
+                                BigAction("Офлайн", Icons.Default.DownloadDone) { vm.openDownloads() }
                             }
                         }
                     }

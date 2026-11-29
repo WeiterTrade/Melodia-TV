@@ -61,7 +61,7 @@ fun TrackMenu(vm: MainViewModel) {
                     }
                 }
                 if (vm.hasSubscription && !downloaded) {
-                    Action("Скачать", Icons.Default.Download) { vm.download(listOf(t)); close() }
+                    Action("Сохранить офлайн", Icons.Default.Download) { vm.download(listOf(t)); close() }
                 }
             }
         },

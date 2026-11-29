@@ -66,9 +66,9 @@ fun AccountsScreen(vm: MainViewModel) {
         Card(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("Скачанное", style = MaterialTheme.typography.titleMedium)
+                    Text("Офлайн", style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Треков: ${vm.offlineTracks.value.size}. Хранятся внутри приложения и удаляются при выходе.",
+                        "Треков: ${vm.offlineTracks.value.size}. Слушаются без интернета, хранятся только внутри приложения.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

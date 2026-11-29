@@ -70,7 +70,7 @@ fun TrackListScreen(vm: MainViewModel, title: String) {
                         }
                         if (vm.hasSubscription) {
                             OutlinedButton(onClick = { vm.download(s.value) }) {
-                                Icon(Icons.Default.Download, null); Text(" Скачать")
+                                Icon(Icons.Default.Download, null); Text(" Сохранить офлайн")
                             }
                         }
                     }
@@ -91,10 +91,10 @@ fun DownloadsScreen(vm: MainViewModel) {
     Tracks(
         tracks = tracks,
         header = {
-            Text("Скачанное", style = MaterialTheme.typography.headlineSmall)
+            Text("Офлайн", style = MaterialTheme.typography.headlineSmall)
             if (tracks.isEmpty()) {
                 Text(
-                    "Здесь пока пусто. Откройте плейлист или «Мои треки» и нажмите «Скачать».",
+                    "Здесь пока пусто. Откройте плейлист или «Мои треки» и нажмите «Сохранить офлайн».",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
@@ -209,7 +209,7 @@ private fun Tracks(
                     onLongClick = onMenu?.let { m -> { m(t) } })
                 if (onRemove != null) {
                     androidx.compose.material3.IconButton(onClick = { onRemove(t.id) }) {
-                        Icon(Icons.Default.Delete, "Удалить из скачанного")
+                        Icon(Icons.Default.Delete, "Убрать из офлайна")
                     }
                 }
             }

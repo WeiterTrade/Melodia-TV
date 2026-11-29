@@ -285,27 +285,27 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun download(tracks: List<Track>) {
         if (!hasSubscription) {
-            message.value = "Скачивание доступно только с подпиской Плюс"
+            message.value = "Офлайн доступен только с подпиской Плюс"
             return
         }
         if (downloadJob?.isActive == true) {
-            message.value = "Уже идёт скачивание"
+            message.value = "Уже идёт сохранение"
             return
         }
         val todo = tracks.filter { it.available && offlineTracks.value.none { o -> o.id == it.id } }
         if (todo.isEmpty()) {
-            message.value = "Всё уже скачано"
+            message.value = "Всё уже сохранено офлайн"
             return
         }
         downloadJob = viewModelScope.launch {
             var ok = 0
             todo.forEachIndexed { i, t ->
-                downloading.value = "Скачиваю ${i + 1} из ${todo.size}: ${t.title}"
+                downloading.value = "Сохраняю офлайн ${i + 1} из ${todo.size}: ${t.title}"
                 runCatching { io { melodia.offline.download(t) } }.onSuccess { ok++ }
                 offlineTracks.value = melodia.offline.tracks()
             }
             downloading.value = null
-            message.value = "Скачано треков: $ok из ${todo.size}"
+            message.value = "Сохранено офлайн: $ok из ${todo.size}"
         }
     }
 
