@@ -200,7 +200,11 @@ fun YouTubeKeySetup(vm: MainViewModel) {
             }
             code != null -> {
                 Text("Отсканируйте QR-код телефоном и подтвердите вход в аккаунт Google", textAlign = TextAlign.Center)
-                QrCode(code.verificationUrl, size = if (tv) 240.dp else 200.dp)
+                // Код вшит в ссылку QR: на телефоне страница откроется уже с ним (если Google его примет)
+                QrCode(
+                    android.net.Uri.parse(code.verificationUrl).buildUpon().appendQueryParameter("user_code", code.userCode).build().toString(),
+                    size = if (tv) 240.dp else 200.dp,
+                )
                 Text("или откройте ${code.verificationUrl.removePrefix("https://")} и введите код:", textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
                 Text(code.userCode, fontSize = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)

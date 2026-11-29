@@ -2,6 +2,8 @@ package app.melodia.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import app.melodia.ui.components.MediaCard
+import app.melodia.ui.components.TileColors
+import app.melodia.ui.components.ActionTile
 import app.melodia.data.HomeRow
 import app.melodia.data.HomeItem
 import androidx.compose.material3.TextButton
@@ -83,16 +85,40 @@ fun HomeScreen(vm: MainViewModel) {
                             )
                         }
                         Spacer(Modifier.size(16.dp))
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp),
-                        ) {
-                            BigAction("Моя волна", Icons.Default.GraphicEq, Modifier.focusRequester(first)) { vm.playWave() }
-                            BigAction("Мои треки", Icons.Default.Favorite) { vm.openLiked() }
-                            BigAction("Альбомы", Icons.Default.Album) { vm.openAlbums() }
-                            BigAction("Исполнители", Icons.Default.Person) { vm.openArtists() }
+                        // Плитки: на телефоне — сеткой по две, на ТВ и планшете — в ряд
+                        val tiles = buildList<Triple<String, ImageVector, Pair<List<androidx.compose.ui.graphics.Color>, () -> Unit>>> {
+                            add(Triple("Моя волна", Icons.Default.GraphicEq, TileColors.Wave to { vm.playWave(); Unit }))
+                            add(Triple("Мои треки", Icons.Default.Favorite, TileColors.Liked to { vm.openLiked() }))
+                            add(Triple("Альбомы", Icons.Default.Album, TileColors.Albums to { vm.openAlbums() }))
+                            add(Triple("Исполнители", Icons.Default.Person, TileColors.Artists to { vm.openArtists() }))
                             if (data.account.hasSubscription || vm.offlineTracks.value.isNotEmpty()) {
-                                BigAction("Офлайн", Icons.Default.DownloadDone) { vm.openDownloads() }
+                                add(Triple("Офлайн", Icons.Default.DownloadDone, TileColors.Offline to { vm.openDownloads() }))
+                            }
+                        }
+                        val narrow = !tv && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+                        if (narrow) {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                tiles.chunked(2).forEachIndexed { r, pair ->
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        pair.forEachIndexed { c, (title, icon, cfg) ->
+                                            ActionTile(title, icon, cfg.first,
+                                                Modifier.weight(1f).then(if (r == 0 && c == 0) Modifier.focusRequester(first) else Modifier),
+                                                onClick = cfg.second)
+                                        }
+                                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                    }
+                                }
+                            }
+                        } else {
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                                verticalArrangement = Arrangement.spacedBy(16.dp),
+                            ) {
+                                tiles.forEachIndexed { i, (title, icon, cfg) ->
+                                    ActionTile(title, icon, cfg.first,
+                                        Modifier.width(if (tv) 210.dp else 190.dp).then(if (i == 0) Modifier.focusRequester(first) else Modifier),
+                                        onClick = cfg.second)
+                                }
                             }
                         }
                     }
