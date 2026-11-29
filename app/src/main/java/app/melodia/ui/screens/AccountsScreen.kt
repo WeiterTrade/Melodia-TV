@@ -1,29 +1,40 @@
 package app.melodia.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.Card
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import app.melodia.ui.Load
 import app.melodia.ui.MainViewModel
+import app.melodia.ui.components.FocusSurface
+import app.melodia.ui.theme.AppTheme
 import app.melodia.ui.theme.LocalIsTv
 
-/**
- * Экран подключённых сервисов. Архитектура (интерфейс MusicProvider) рассчитана на несколько
- * сервисов, но подключаются только те, чьи правила разрешают сторонние клиенты.
- */
+/** Профиль: аккаунт Яндекс Музыки и выбор темы оформления. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AccountsScreen(vm: MainViewModel) {
     val tv = LocalIsTv.current
@@ -32,35 +43,55 @@ fun AccountsScreen(vm: MainViewModel) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (tv) 32.dp else 16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Аккаунты", style = MaterialTheme.typography.headlineSmall)
+        Text("Профиль", style = MaterialTheme.typography.headlineSmall)
 
-        ServiceCard(
-            name = "Яндекс Музыка",
-            status = account?.let { "Подключено: ${it.displayName}" + if (it.hasSubscription) " · Плюс" else " · без подписки" }
-                ?: "Подключено",
-            action = { OutlinedButton(onClick = vm::logout) { Text("Выйти") } },
-        )
-        ServiceCard(
-            name = "Spotify",
-            status = "Недоступно: правила Spotify для разработчиков запрещают смешивать его контент " +
-                "с другими сервисами в одном приложении.",
-        )
-        ServiceCard(
-            name = "VK Музыка",
-            status = "Недоступно: VK закрыл доступ к аудио для сторонних приложений.",
-        )
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(account?.displayName ?: "Яндекс Музыка", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        when {
+                            account == null -> "Подключено"
+                            account.hasSubscription -> "Подписка Плюс активна"
+                            else -> "Без подписки — доступны только фрагменты треков"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                OutlinedButton(onClick = vm::logout) { Text("Выйти") }
+            }
+        }
+
+        Text("Тема оформления", style = MaterialTheme.typography.titleLarge)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            AppTheme.entries.forEach { t ->
+                ThemeChip(t, selected = vm.theme.value == t) { vm.setTheme(t) }
+            }
+        }
     }
 }
 
 @Composable
-private fun ServiceCard(name: String, status: String, action: (@Composable () -> Unit)? = null) {
-    Card(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(name, style = MaterialTheme.typography.titleMedium)
-                Text(status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun ThemeChip(theme: AppTheme, selected: Boolean, onClick: () -> Unit) {
+    val scheme = theme.colorScheme()
+    FocusSurface(onClick) {
+        Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(28.dp).clip(CircleShape).background(scheme.background),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(16.dp).clip(CircleShape).background(scheme.primary))
             }
-            action?.invoke()
+            Spacer(Modifier.size(10.dp))
+            Text(theme.title)
+            if (selected) {
+                Spacer(Modifier.size(8.dp))
+                Icon(Icons.Default.Check, "Выбрана", tint = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }

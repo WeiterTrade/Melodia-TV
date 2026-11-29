@@ -41,7 +41,7 @@ private data class Tab(val screen: Screen, val label: String, val icon: ImageVec
 private val tabs = listOf(
     Tab(Screen.Home, "Главная", Icons.Default.Home),
     Tab(Screen.Search, "Поиск", Icons.Default.Search),
-    Tab(Screen.Accounts, "Аккаунты", Icons.Default.AccountCircle),
+    Tab(Screen.Accounts, "Профиль", Icons.Default.AccountCircle),
 )
 
 /**

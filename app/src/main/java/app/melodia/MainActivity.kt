@@ -31,7 +31,7 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            MelodiaTheme {
+            MelodiaTheme(vm.theme.value) {
                 CompositionLocalProvider(LocalIsTv provides tv) {
                     AppRoot(vm)
                 }

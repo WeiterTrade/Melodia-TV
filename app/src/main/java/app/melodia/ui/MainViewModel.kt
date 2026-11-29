@@ -12,6 +12,7 @@ import app.melodia.data.Playlist
 import app.melodia.data.Track
 import app.melodia.data.yandex.YandexAuth
 import app.melodia.player.PlayerController
+import app.melodia.ui.theme.AppTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -58,6 +59,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val message = mutableStateOf<String?>(null)
 
     val deviceLoginAvailable get() = melodia.yandexAuth.isConfigured
+
+    private val settings = app.getSharedPreferences("settings", android.content.Context.MODE_PRIVATE)
+    val theme = mutableStateOf(
+        runCatching { AppTheme.valueOf(settings.getString("theme", null)!!) }.getOrDefault(AppTheme.CORAL)
+    )
+
+    fun setTheme(t: AppTheme) {
+        theme.value = t
+        settings.edit().putString("theme", t.name).apply()
+    }
 
     private var loginJob: Job? = null
 
