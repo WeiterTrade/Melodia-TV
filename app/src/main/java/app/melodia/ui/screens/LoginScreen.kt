@@ -16,11 +16,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -32,15 +34,27 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.melodia.BuildConfig
 import app.melodia.ui.LoginState
 import app.melodia.ui.MainViewModel
 
 @Composable
 fun LoginScreen(vm: MainViewModel) {
+    var showWeb by rememberSaveable { mutableStateOf(false) }
+    if (showWeb) {
+        YandexWebLogin(
+            clientId = BuildConfig.YANDEX_CLIENT_ID,
+            onToken = { token -> showWeb = false; vm.saveToken(token) },
+            onCancel = { showWeb = false },
+        )
+        return
+    }
+
     val state by vm.login
+    var showOther by rememberSaveable { mutableStateOf(false) }
     var token by remember { mutableStateOf("") }
     val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { firstFocus.requestFocus() } }
+    LaunchedEffect(state) { runCatching { firstFocus.requestFocus() } }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(32.dp),
@@ -48,7 +62,7 @@ fun LoginScreen(vm: MainViewModel) {
         verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
     ) {
         Text("Melodia", style = MaterialTheme.typography.displaySmall, color = MaterialTheme.colorScheme.primary)
-        Text("Подключите аккаунт Яндекс Музыки", style = MaterialTheme.typography.titleLarge)
+        Text("Войдите в Яндекс Музыку", style = MaterialTheme.typography.titleLarge)
 
         when (val s = state) {
             is LoginState.WaitingForUser -> {
@@ -66,32 +80,38 @@ fun LoginScreen(vm: MainViewModel) {
             else -> {
                 if (s is LoginState.Error) Text(s.message, color = MaterialTheme.colorScheme.error)
 
+                Button(onClick = { showWeb = true }, Modifier.focusRequester(firstFocus)) {
+                    Text("Войти через Яндекс")
+                }
+                Text(
+                    "Откроется страница входа Яндекса: логин и пароль, Яндекс ID или QR-код с телефона.",
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.widthIn(max = 520.dp),
+                )
+
                 if (vm.deviceLoginAvailable) {
-                    Button(onClick = vm::startDeviceLogin, Modifier.focusRequester(firstFocus)) {
-                        Text("Войти по коду с телефона")
-                    }
-                    Text("или вставьте OAuth-токен", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    Text(
-                        "Вход по коду не настроен в этой сборке (см. README).\nВставьте OAuth-токен вашего аккаунта:",
-                        textAlign = TextAlign.Center,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    OutlinedButton(onClick = vm::startDeviceLogin) { Text("Войти по коду с телефона") }
                 }
 
-                val fieldModifier = Modifier.widthIn(max = 520.dp).fillMaxWidth()
-                OutlinedTextField(
-                    value = token,
-                    onValueChange = { token = it },
-                    label = { Text("OAuth-токен") },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { vm.saveToken(token) }),
-                    modifier = if (vm.deviceLoginAvailable) fieldModifier else fieldModifier.focusRequester(firstFocus),
-                )
-                OutlinedButton(onClick = { vm.saveToken(token) }, enabled = token.isNotBlank()) {
-                    Text("Сохранить токен")
+                TextButton(onClick = { showOther = !showOther }) {
+                    Text(if (showOther) "Скрыть" else "Другие способы")
+                }
+                if (showOther) {
+                    OutlinedTextField(
+                        value = token,
+                        onValueChange = { token = it },
+                        label = { Text("OAuth-токен") },
+                        singleLine = true,
+                        visualTransformation = PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                        keyboardActions = KeyboardActions(onDone = { vm.saveToken(token) }),
+                        modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+                    )
+                    OutlinedButton(onClick = { vm.saveToken(token) }, enabled = token.isNotBlank()) {
+                        Text("Сохранить токен")
+                    }
                 }
             }
         }

@@ -25,7 +25,11 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
-        buildConfigField("String", "YANDEX_CLIENT_ID", "\"${localProps.getProperty("yandex.clientId", "")}\"")
+        // По умолчанию — публичный client_id клиента Яндекс Музыки, который используют
+        // открытые библиотеки (например, yandex-music-api). Вход идёт через страницу Яндекса.
+        val clientId = localProps.getProperty("yandex.clientId").orEmpty()
+            .ifBlank { "23cabbbdc6cd418abb4b39c32c41195d" }
+        buildConfigField("String", "YANDEX_CLIENT_ID", "\"$clientId\"")
         buildConfigField("String", "YANDEX_CLIENT_SECRET", "\"${localProps.getProperty("yandex.clientSecret", "")}\"")
     }
 

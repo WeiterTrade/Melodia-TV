@@ -124,6 +124,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         loginJob?.cancel()
         melodia.tokens.yandexToken = null
         yandex.resetSession()
+        // Сбрасываем сессию страницы входа, чтобы можно было войти в другой аккаунт
+        runCatching { android.webkit.CookieManager.getInstance().removeAllCookies(null) }
         home.value = Load.Idle
         loggedIn.value = false
     }
