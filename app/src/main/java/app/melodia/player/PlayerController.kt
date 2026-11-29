@@ -75,6 +75,8 @@ class PlayerController(context: Context) {
 
     fun setSpeed(speed: Float) = withController { it.setPlaybackSpeed(speed) }
 
+    fun pause() = withController { it.pause() }
+
     fun togglePlay() = withController { if (it.isPlaying) it.pause() else it.play() }
     fun next() = withController { it.seekToNextMediaItem() }
     fun previous() = withController { it.seekToPreviousMediaItem() }

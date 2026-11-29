@@ -26,6 +26,7 @@ class MelodiaApp : Application(), ImageLoaderFactory {
         private set
     lateinit var yandexAuth: YandexAuth
         private set
+    val youtube: app.melodia.data.youtube.YouTubeApi by lazy { app.melodia.data.youtube.YouTubeApi(http) { tokens.youtubeKey } }
     val offline: OfflineStore by lazy { OfflineStore(this, http) { yandex.streamUrl(it) } }
 
     override fun onCreate() {

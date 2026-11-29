@@ -10,6 +10,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,6 +36,8 @@ import app.melodia.ui.screens.ArtistScreen
 import app.melodia.ui.screens.ArtistsScreen
 import app.melodia.ui.screens.DownloadsScreen
 import app.melodia.ui.screens.ImportScreen
+import app.melodia.ui.screens.YouTubePlayerScreen
+import app.melodia.ui.screens.YouTubeScreen
 import app.melodia.ui.screens.BooksScreen
 import app.melodia.ui.screens.HomeScreen
 import app.melodia.ui.screens.LoginScreen
@@ -51,6 +54,7 @@ private val tabs = listOf(
     Tab(Screen.Home, "Главная", Icons.Default.Home),
     Tab(Screen.Search, "Поиск", Icons.Default.Search),
     Tab(Screen.Books, "Книги", Icons.Default.MenuBook),
+    Tab(Screen.YouTube, "YouTube", Icons.Default.SmartDisplay),
     Tab(Screen.Accounts, "Профиль", Icons.Default.AccountCircle),
 )
 
@@ -97,13 +101,15 @@ fun AppRoot(vm: MainViewModel) {
                     Screen.Albums -> AlbumsScreen(vm)
                     Screen.Downloads -> DownloadsScreen(vm)
                     Screen.Import -> ImportScreen(vm)
+                    Screen.YouTube -> YouTubeScreen(vm)
+                    Screen.YouTubePlayer -> YouTubePlayerScreen(vm)
                     Screen.Artists -> ArtistsScreen(vm)
                     is Screen.Artist -> ArtistScreen(vm, current.name)
                     is Screen.TrackList -> TrackListScreen(vm, current.title)
                 }
             }
         }
-        val showMini = current != Screen.Player
+        val showMini = current != Screen.Player && current != Screen.YouTubePlayer
         TrackMenu(vm)
 
         if (wide) {

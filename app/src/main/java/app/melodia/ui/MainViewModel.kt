@@ -20,6 +20,7 @@ import org.json.JSONObject
 import app.melodia.data.ApiException
 import app.melodia.data.Playlist
 import app.melodia.data.SearchResult
+import app.melodia.data.youtube.YtVideo
 import app.melodia.data.Track
 import app.melodia.data.yandex.YandexAuth
 import app.melodia.player.PlayerController
@@ -44,6 +45,8 @@ sealed interface Screen {
     data object Albums : Screen
     data object Downloads : Screen
     data object Import : Screen
+    data object YouTube : Screen
+    data object YouTubePlayer : Screen
     data object Artists : Screen
     data class Artist(val name: String) : Screen
     data object Accounts : Screen
@@ -83,6 +86,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Книга, которая сейчас играет — для неё сохраняется место и доступна скорость. */
     val playingBook = mutableStateOf<Album?>(null)
     val bookProgress = mutableStateOf<List<BookProgress>>(emptyList())
+    // ---------- YouTube (официальный API + официальный плеер с рекламой) ----------
+    val ytHasKey = mutableStateOf(melodia.youtube.hasKey)
+    val ytResults = mutableStateOf<Load<List<YtVideo>>>(Load.Idle)
+    val ytPopular = mutableStateOf<Load<List<YtVideo>>>(Load.Idle)
+    val ytQueue = mutableStateOf<List<YtVideo>>(emptyList())
+    val ytIndex = mutableStateOf(0)
     val menuTrack = mutableStateOf<Track?>(null)
     private var currentQueue: List<Track> = emptyList()
     val message = mutableStateOf<String?>(null)
@@ -349,6 +358,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openDownloads() = open(Screen.Downloads)
+
+    fun setYoutubeKey(key: String) {
+        melodia.tokens.youtubeKey = key
+        ytHasKey.value = melodia.youtube.hasKey
+        ytPopular.value = Load.Idle
+        if (ytHasKey.value) loadYtPopular()
+    }
+
+    fun loadYtPopular() = viewModelScope.launch {
+        ytPopular.value = Load.Loading
+        ytPopular.value = try { Load.Ok(io { melodia.youtube.popular() }) } catch (e: Exception) { Load.Err(e.readable()) }
+    }
+
+    fun ytSearch(q: String) {
+        if (q.isBlank()) return
+        viewModelScope.launch {
+            ytResults.value = Load.Loading
+            ytResults.value = try { Load.Ok(io { melodia.youtube.search(q) }) } catch (e: Exception) { Load.Err(e.readable()) }
+        }
+    }
+
+    fun ytPlay(list: List<YtVideo>, index: Int) {
+        player.pause() // музыка Яндекса не должна играть поверх
+        ytQueue.value = list
+        ytIndex.value = index
+        if (current != Screen.YouTubePlayer) open(Screen.YouTubePlayer)
+    }
+
+    fun ytNext() { if (ytIndex.value < ytQueue.value.lastIndex) ytIndex.value++ }
+    fun ytPrev() { if (ytIndex.value > 0) ytIndex.value-- }
 
     fun openImport() { importStatus.value = null; open(Screen.Import) }
 

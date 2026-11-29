@@ -30,6 +30,7 @@ android {
         val clientId = localProps.getProperty("yandex.clientId").orEmpty()
             .ifBlank { "23cabbbdc6cd418abb4b39c32c41195d" }
         buildConfigField("String", "YANDEX_CLIENT_ID", "\"$clientId\"")
+        buildConfigField("String", "YOUTUBE_API_KEY", "\"${localProps.getProperty("youtube.apiKey", "")}\"")
         buildConfigField("String", "YANDEX_CLIENT_SECRET", "\"${localProps.getProperty("yandex.clientSecret", "")}\"")
     }
 
