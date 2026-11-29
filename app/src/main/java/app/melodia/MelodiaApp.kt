@@ -26,7 +26,15 @@ class MelodiaApp : Application(), ImageLoaderFactory {
         private set
     lateinit var yandexAuth: YandexAuth
         private set
-    val youtube: app.melodia.data.youtube.YouTubeApi by lazy { app.melodia.data.youtube.YouTubeApi(http) { tokens.youtubeKey } }
+    /** Автоматический обход замедления YouTube (подбирается сам, пользователю ничего делать не нужно). */
+    val unblocker by lazy { app.melodia.data.net.YouTubeUnblocker(this, http) }
+
+    val googleAuth by lazy {
+        app.melodia.data.youtube.GoogleAuth(this, http, BuildConfig.GOOGLE_CLIENT_ID, BuildConfig.GOOGLE_CLIENT_SECRET)
+    }
+    val youtube: app.melodia.data.youtube.YouTubeApi by lazy {
+        app.melodia.data.youtube.YouTubeApi(unblocker.http, { tokens.youtubeKey }, googleAuth)
+    }
     val offline: OfflineStore by lazy { OfflineStore(this, http) { yandex.streamUrl(it) } }
 
     override fun onCreate() {

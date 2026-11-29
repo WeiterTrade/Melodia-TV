@@ -8,29 +8,112 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
 
-data class YtVideo(val id: String, val title: String, val channel: String, val thumbUrl: String?)
+data class YtPlaylist(val id: String, val title: String, val count: Int, val thumbUrl: String?)
+
+data class YtVideo(val id: String, val title: String, val channel: String, val thumbUrl: String?, val durationSec: Int = 0)
 
 /**
  * Официальный YouTube Data API v3 (нужен ключ Google API). Только поиск и списки —
  * воспроизведение идёт через официальный встроенный плеер YouTube, со всей его рекламой.
  * Квота бесплатного ключа: 10 000 единиц в день; поиск стоит 100 (≈100 поисков), популярное — 1.
  */
-class YouTubeApi(private val http: OkHttpClient, private val key: () -> String?) {
+class YouTubeApi(
+    private val http: OkHttpClient,
+    private val key: () -> String?,
+    private val auth: GoogleAuth,
+) {
 
-    val hasKey: Boolean get() = !key().isNullOrBlank()
+    /** Можно работать: пользователь вошёл через Google или задан ключ API. */
+    val hasKey: Boolean get() = auth.isSignedIn || !key().isNullOrBlank()
 
+    /** Плейлисты аккаунта (только после входа через Google). */
+    fun myPlaylists(): List<YtPlaylist> {
+        val json = get("playlists?part=snippet,contentDetails&mine=true&maxResults=50")
+        val own = items(json).map { o ->
+            val s = o.optJSONObject("snippet")
+            YtPlaylist(
+                id = o.optString("id"),
+                title = decode(s?.optString("title").orEmpty()),
+                count = o.optJSONObject("contentDetails")?.optInt("itemCount") ?: 0,
+                thumbUrl = s?.optJSONObject("thumbnails")?.let { (it.optJSONObject("high") ?: it.optJSONObject("medium"))?.optString("url") },
+            )
+        }
+        // «Понравившиеся» (LL) — системный плейлист аккаунта
+        return listOf(YtPlaylist("LL", "Понравившиеся", 0, null)) + own
+    }
+
+    fun playlistVideos(playlistId: String): List<YtVideo> {
+        val out = mutableListOf<YtVideo>()
+        var page: String? = null
+        do {
+            val json = get("playlistItems?part=snippet&maxResults=50&playlistId=$playlistId" + (page?.let { "&pageToken=$it" } ?: ""))
+            items(json).forEach { o ->
+                val s = o.optJSONObject("snippet") ?: return@forEach
+                val id = s.optJSONObject("resourceId")?.optString("videoId")?.ifBlank { null } ?: return@forEach
+                out += parse(id, s).let { v -> v.copy(channel = decode(s.optString("videoOwnerChannelTitle")).removeSuffix(" - Topic").ifBlank { v.channel }) }
+            }
+            page = json.optString("nextPageToken").ifBlank { null }
+        } while (page != null && out.size < 500)
+        return onlyMusic(out)
+    }
+
+    /** Поиск только музыки: категория «Музыка» и длительность до [MAX_SEC] — без часовых видео. */
     fun search(query: String): List<YtVideo> {
         val q = URLEncoder.encode(query, "UTF-8")
-        val json = get("search?part=snippet&type=video&videoCategoryId=10&videoEmbeddable=true&maxResults=25&q=$q")
-        return items(json).mapNotNull { o ->
+        val json = get("search?part=snippet&type=video&videoCategoryId=10&videoEmbeddable=true&maxResults=50&q=$q")
+        val found = items(json).mapNotNull { o ->
             val id = o.optJSONObject("id")?.optString("videoId")?.ifBlank { null } ?: return@mapNotNull null
             parse(id, o.optJSONObject("snippet"))
         }
+        return onlyMusic(found)
     }
 
+    /** Топ музыки по стране (RU, US…). Стоит 1 единицу квоты. */
     fun popular(region: String = "RU"): List<YtVideo> {
-        val json = get("videos?part=snippet&chart=mostPopular&videoCategoryId=10&maxResults=25&regionCode=$region")
-        return items(json).mapNotNull { o -> parse(o.optString("id").ifBlank { return@mapNotNull null }, o.optJSONObject("snippet")) }
+        val json = get("videos?part=snippet,contentDetails&chart=mostPopular&videoCategoryId=10&maxResults=50&regionCode=$region")
+        return items(json).mapNotNull { o ->
+            val id = o.optString("id").ifBlank { return@mapNotNull null }
+            parse(id, o.optJSONObject("snippet")).copy(durationSec = isoSeconds(o.optJSONObject("contentDetails")?.optString("duration")))
+        }.filter { it.durationSec in MIN_SEC..MAX_SEC }
+    }
+
+    /** Новинки: свежие официальные треки за 2 недели. */
+    fun newReleases(region: String = "RU"): List<YtVideo> {
+        // minSdk 24: без java.time
+        val after = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+            .apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }
+            .format(java.util.Date(System.currentTimeMillis() - 14L * 24 * 3600 * 1000))
+        val q = URLEncoder.encode("official audio|official music video|премьера трека", "UTF-8")
+        val json = get(
+            "search?part=snippet&type=video&videoCategoryId=10&videoEmbeddable=true&maxResults=50" +
+                "&order=viewCount&publishedAfter=$after&regionCode=$region&q=$q"
+        )
+        val found = items(json).mapNotNull { o ->
+            val id = o.optJSONObject("id")?.optString("videoId")?.ifBlank { null } ?: return@mapNotNull null
+            parse(id, o.optJSONObject("snippet"))
+        }
+        return onlyMusic(found)
+    }
+
+    /** Подтягивает длительность и оставляет только треки (без часовых сборников, стримов, подкастов). */
+    private fun onlyMusic(videos: List<YtVideo>): List<YtVideo> {
+        if (videos.isEmpty()) return videos
+        val durations = HashMap<String, Int>()
+        videos.map { it.id }.distinct().chunked(50).forEach { ids ->
+            items(get("videos?part=contentDetails&id=${ids.joinToString(",")}")).forEach { o ->
+                durations[o.optString("id")] = isoSeconds(o.optJSONObject("contentDetails")?.optString("duration"))
+            }
+        }
+        return videos.map { it.copy(durationSec = durations[it.id] ?: 0) }
+            .filter { it.durationSec in MIN_SEC..MAX_SEC }
+    }
+
+    /** ISO 8601 «PT3M42S» → секунды. */
+    private fun isoSeconds(iso: String?): Int {
+        if (iso.isNullOrBlank()) return 0
+        val m = Regex("P(?:(\\d+)D)?T?(?:(\\d+)H)?(?:(\\d+)M)?(?:(\\d+)S)?").find(iso) ?: return 0
+        val (d, h, min, sec) = m.destructured
+        return (d.toIntOrNull() ?: 0) * 86400 + (h.toIntOrNull() ?: 0) * 3600 + (min.toIntOrNull() ?: 0) * 60 + (sec.toIntOrNull() ?: 0)
     }
 
     private fun parse(id: String, s: JSONObject?): YtVideo {
@@ -51,9 +134,12 @@ class YouTubeApi(private val http: OkHttpClient, private val key: () -> String?)
     }
 
     private fun get(path: String): JSONObject {
+        // Вошли через Google — запрос от имени пользователя; иначе — по ключу API
+        val bearer = runCatching { auth.token() }.getOrNull()
         val k = key()?.trim().orEmpty()
-        if (k.isEmpty()) throw ApiException(401, "Не задан ключ YouTube API")
-        val req = Request.Builder().url("https://www.googleapis.com/youtube/v3/$path&key=$k").build()
+        if (bearer == null && k.isEmpty()) throw ApiException(401, "Войдите через Google")
+        val url = "https://www.googleapis.com/youtube/v3/$path" + if (bearer == null) "&key=$k" else ""
+        val req = Request.Builder().url(url).apply { bearer?.let { header("Authorization", "Bearer $it") } }.build()
         http.newCall(req).execute().use { r ->
             val text = r.body?.string().orEmpty()
             if (!r.isSuccessful) {
@@ -68,6 +154,12 @@ class YouTubeApi(private val http: OkHttpClient, private val key: () -> String?)
             }
             return JSONObject(text)
         }
+    }
+
+    companion object {
+        /** Трек — от 40 секунд до 10 минут. Всё длиннее — сборники, концерты, подкасты. */
+        const val MIN_SEC = 40
+        const val MAX_SEC = 10 * 60
     }
 
     @Suppress("DEPRECATION")

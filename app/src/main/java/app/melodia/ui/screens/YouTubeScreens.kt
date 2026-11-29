@@ -52,6 +52,16 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
+import app.melodia.ui.components.QrCode
+import app.melodia.data.youtube.YtPlaylist
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.viewinterop.AndroidView
 import app.melodia.data.youtube.YtVideo
 import app.melodia.ui.Load
@@ -59,7 +69,7 @@ import app.melodia.ui.MainViewModel
 import app.melodia.ui.components.MediaCard
 import app.melodia.ui.theme.LocalIsTv
 
-/** Раздел YouTube: поиск музыки и популярное через официальный YouTube Data API. */
+/** Главная YouTube: поиск и полки — как в музыкальном приложении. Только треки, без длинных видео. */
 @Composable
 fun YouTubeScreen(vm: MainViewModel) {
     val tv = LocalIsTv.current
@@ -68,62 +78,141 @@ fun YouTubeScreen(vm: MainViewModel) {
         return
     }
     var query by rememberSaveable { mutableStateOf("") }
-    LaunchedEffect(Unit) { if (vm.ytPopular.value == Load.Idle) vm.loadYtPopular() }
+    LaunchedEffect(Unit) {
+        vm.loadYtHome()
+        if (vm.ytSignedIn.value && vm.ytPlaylists.value == Load.Idle) vm.loadYtPlaylists()
+    }
+    val first = remember { FocusRequester() }
 
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(if (tv) 220.dp else 160.dp),
+    LazyColumn(
         contentPadding = PaddingValues(if (tv) 32.dp else 16.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        item {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("YouTube", style = MaterialTheme.typography.headlineSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("YouTube", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+                    if (vm.ytSignedIn.value) {
+                        androidx.compose.material3.TextButton(onClick = vm::googleSignOut) { Text("Выйти из Google") }
+                    }
+                }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
-                    label = { Text("Поиск музыки на YouTube") },
+                    label = { Text("Трек или исполнитель") },
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { vm.ytSearch(query) }),
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().focusRequester(first),
                 )
             }
         }
-        videos("Результаты поиска", vm.ytResults.value, vm)
-        videos("Популярная музыка", vm.ytPopular.value, vm)
-    }
-}
-
-private fun LazyGridScope.videos(title: String, state: Load<List<YtVideo>>, vm: MainViewModel) {
-    if (state == Load.Idle) return
-    item(span = { GridItemSpan(maxLineSpan) }) { Text(title, style = MaterialTheme.typography.titleLarge) }
-    when (state) {
-        Load.Loading -> item(span = { GridItemSpan(maxLineSpan) }) { CircularProgressIndicator() }
-        is Load.Err -> item(span = { GridItemSpan(maxLineSpan) }) { Text(state.message, color = MaterialTheme.colorScheme.error) }
-        is Load.Ok -> itemsIndexed(state.value, key = { i, v -> "$title:$i:${v.id}" }) { i, v ->
-            MediaCard(v.title, v.channel, v.thumbUrl) { vm.ytPlay(state.value, i) }
+        when (val r = vm.ytResults.value) {
+            Load.Idle -> {}
+            Load.Loading -> item { CircularProgressIndicator() }
+            is Load.Err -> item { Text(r.message, color = MaterialTheme.colorScheme.error) }
+            is Load.Ok -> item {
+                if (r.value.isEmpty()) Text("Ничего не найдено") else VideoShelf("Результаты поиска", r.value, vm)
+            }
         }
-        Load.Idle -> {}
+        if (vm.ytSignedIn.value) {
+            (vm.ytPlaylists.value as? Load.Ok)?.value?.takeIf { it.isNotEmpty() }?.let { pls ->
+                item { PlaylistShelf(pls, vm) }
+            }
+        }
+        if (vm.ytRowsLoading.value && vm.ytRows.value.isEmpty()) item { CircularProgressIndicator() }
+        vm.ytRows.value.forEach { (title, list) ->
+            item(key = "yt:$title") { VideoShelf(title, list, vm) }
+        }
     }
 }
 
 @Composable
-private fun YouTubeKeySetup(vm: MainViewModel) {
+private fun VideoShelf(title: String, list: List<YtVideo>, vm: MainViewModel) {
     val tv = LocalIsTv.current
-    var key by rememberSaveable { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            androidx.compose.material3.TextButton(onClick = { vm.ytPlay(list, 0) }) { Text("Слушать всё") }
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(10.dp),
+        ) {
+            items(list.size, key = { "$title:$it:${list[it].id}" }) { i ->
+                val v = list[i]
+                androidx.compose.foundation.layout.Box(Modifier.width(if (tv) 200.dp else 150.dp)) {
+                    MediaCard(v.title, v.channel, v.thumbUrl) { vm.ytPlay(list, i) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaylistShelf(list: List<YtPlaylist>, vm: MainViewModel) {
+    val tv = LocalIsTv.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Мои плейлисты", style = MaterialTheme.typography.titleLarge)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(10.dp)) {
+            items(list.size, key = { "pl:${list[it].id}" }) { i ->
+                val p = list[i]
+                androidx.compose.foundation.layout.Box(Modifier.width(if (tv) 200.dp else 150.dp)) {
+                    MediaCard(p.title, if (p.count > 0) "${p.count} треков" else "", p.thumbUrl) { vm.ytPlayPlaylist(p) }
+                }
+            }
+        }
+    }
+}
+
+/** Вход: QR-код и код на экране ТВ, подтверждение на телефоне. Ключ API — запасной вариант. */
+@Composable
+fun YouTubeKeySetup(vm: MainViewModel) {
+    val tv = LocalIsTv.current
+    var showKey by rememberSaveable { mutableStateOf(false) }
+    val code = vm.googleCode.value
+    val first = remember { FocusRequester() }
+    LaunchedEffect(code) { runCatching { first.requestFocus() } }
     Column(
-        Modifier.fillMaxSize().padding(if (tv) 32.dp else 16.dp).widthIn(max = 640.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(if (tv) 32.dp else 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("YouTube", style = MaterialTheme.typography.headlineSmall)
-        Text(
-            "Для поиска нужен бесплатный ключ YouTube Data API. Создайте его в Google Cloud Console " +
-                "(APIs & Services → YouTube Data API v3 → Credentials → API key) и вставьте сюда — " +
-                "или добавьте в Secrets репозитория как YOUTUBE_API_KEY, тогда он попадёт в сборку сам.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        when {
+            code != null -> {
+                Text("Отсканируйте QR-код телефоном и подтвердите вход в аккаунт Google", textAlign = TextAlign.Center)
+                QrCode(code.verificationUrl, size = if (tv) 240.dp else 200.dp)
+                Text("или откройте ${code.verificationUrl.removePrefix("https://")} и введите код:", textAlign = TextAlign.Center,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(code.userCode, fontSize = 44.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp)
+                androidx.compose.material3.OutlinedButton(onClick = vm::cancelGoogleLogin, Modifier.focusRequester(first)) { Text("Отмена") }
+            }
+            vm.googleLoginAvailable -> {
+                vm.googleError.value?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Button(onClick = vm::startGoogleLogin, Modifier.focusRequester(first)) { Text("Войти через Google") }
+                Text(
+                    "На экране появится QR-код — отсканируйте его телефоном и нажмите «Разрешить».",
+                    textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                androidx.compose.material3.TextButton(onClick = { showKey = !showKey }) {
+                    Text(if (showKey) "Скрыть" else "Другие способы")
+                }
+            }
+            else -> Text(
+                "Вход через Google не настроен в этой сборке (см. README). Можно ввести ключ YouTube API:",
+                textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (code == null && (showKey || !vm.googleLoginAvailable)) KeyForm(vm)
+    }
+}
+
+@Composable
+private fun KeyForm(vm: MainViewModel) {
+    var key by rememberSaveable { mutableStateOf("") }
+    Column(Modifier.widthIn(max = 560.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         OutlinedTextField(
             value = key,
             onValueChange = { key = it },
@@ -188,7 +277,10 @@ fun YouTubePlayerScreen(vm: MainViewModel) {
                             }
                         }
                         // 100/101/150 — видео удалено или запрещено к встраиванию: пропускаем
-                        @JavascriptInterface fun error(code: Int) = main.post { vm.ytNext() }
+                        @JavascriptInterface fun error(code: Int) = main.post {
+                            // 2/5 — сбой загрузки (часто из-за замедления): перепроверяем обход
+                            if (code == 2 || code == 5) vm.ytPlaybackFailed() else vm.ytNext()
+                        }
                     }, "Android")
                     loadDataWithBaseURL("https://armusic.app", playerHtml(video.id), "text/html", "utf-8", null)
                     webView = this

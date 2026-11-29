@@ -44,13 +44,15 @@ import app.melodia.ui.screens.LoginScreen
 import app.melodia.ui.screens.MiniPlayer
 import app.melodia.ui.screens.NowPlayingScreen
 import app.melodia.ui.screens.SearchScreen
+import app.melodia.ui.screens.StartScreen
+import app.melodia.ui.screens.YouTubeKeySetup
 import app.melodia.ui.screens.TrackListScreen
 import app.melodia.ui.screens.TrackMenu
 import app.melodia.ui.theme.LocalIsTv
 
 private data class Tab(val screen: Screen, val label: String, val icon: ImageVector)
 
-private val tabs = listOf(
+private val allTabs = listOf(
     Tab(Screen.Home, "Главная", Icons.Default.Home),
     Tab(Screen.Search, "Поиск", Icons.Default.Search),
     Tab(Screen.Books, "Книги", Icons.Default.MenuBook),
@@ -66,11 +68,32 @@ private val tabs = listOf(
 @Composable
 fun AppRoot(vm: MainViewModel) {
     Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        if (!vm.loggedIn.value) {
-            LoginScreen(vm)
+        val anyService = vm.loggedIn.value || vm.ytHasKey.value
+        // Окно входа поверх приложения (или на старте)
+        when (vm.loginTarget.value) {
+            "yandex" -> {
+                BackHandler { vm.loginTarget.value = null }
+                LoginScreen(vm)
+                return@Surface
+            }
+            "youtube" -> {
+                BackHandler { vm.cancelGoogleLogin(); vm.loginTarget.value = null }
+                YouTubeKeySetup(vm)
+                return@Surface
+            }
+        }
+        if (!anyService) {
+            StartScreen(vm)
             return@Surface
         }
+        // Только YouTube — открываем его вкладку вместо главной Яндекса
+        LaunchedEffect(vm.loggedIn.value) {
+            if (!vm.loggedIn.value && vm.stack.first() in listOf(Screen.Home, Screen.Search, Screen.Books)) vm.openTab(Screen.YouTube)
+        }
 
+        // Вкладки Яндекса — только когда вошли в Яндекс
+        val tabs = if (vm.loggedIn.value) allTabs
+        else allTabs.filter { it.screen == Screen.YouTube || it.screen == Screen.Accounts }
         val wide = LocalIsTv.current || LocalConfiguration.current.screenWidthDp >= 600
         val current = vm.stack.last()
         val rootTab = vm.stack.first()

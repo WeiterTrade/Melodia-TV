@@ -20,6 +20,8 @@ import org.json.JSONObject
 import app.melodia.data.ApiException
 import app.melodia.data.Playlist
 import app.melodia.data.SearchResult
+import app.melodia.data.youtube.GoogleAuth
+import app.melodia.data.youtube.YtPlaylist
 import app.melodia.data.youtube.YtVideo
 import app.melodia.data.Track
 import app.melodia.data.yandex.YandexAuth
@@ -71,6 +73,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     val loggedIn = mutableStateOf(melodia.tokens.yandexToken != null)
     val login = mutableStateOf<LoginState>(LoginState.Idle)
+    /** Какой вход сейчас открыт поверх приложения: "yandex", "youtube" или null. */
+    val loginTarget = mutableStateOf<String?>(null)
     val stack = mutableStateListOf<Screen>(Screen.Home)
 
     val home = mutableStateOf<Load<HomeData>>(Load.Idle)
@@ -90,6 +94,16 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val ytHasKey = mutableStateOf(melodia.youtube.hasKey)
     val ytResults = mutableStateOf<Load<List<YtVideo>>>(Load.Idle)
     val ytPopular = mutableStateOf<Load<List<YtVideo>>>(Load.Idle)
+    val ytSignedIn = mutableStateOf(melodia.googleAuth.isSignedIn)
+    val googleLoginAvailable get() = melodia.googleAuth.isConfigured
+    val googleCode = mutableStateOf<GoogleAuth.DeviceCode?>(null)
+    val googleError = mutableStateOf<String?>(null)
+    val ytPlaylists = mutableStateOf<Load<List<YtPlaylist>>>(Load.Idle)
+    private var googleJob: Job? = null
+    /** Полки главной YouTube: (заголовок, ролики). */
+    val ytRows = mutableStateOf<List<Pair<String, List<YtVideo>>>>(emptyList())
+    val ytRowsLoading = mutableStateOf(false)
+    val unblockStatus = mutableStateOf("не проверялось")
     val ytQueue = mutableStateOf<List<YtVideo>>(emptyList())
     val ytIndex = mutableStateOf(0)
     val menuTrack = mutableStateOf<Track?>(null)
@@ -125,6 +139,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         offlineTracks.value = melodia.offline.tracks()
         recent.value = loadRecent()
         bookProgress.value = books.all()
+        // Обход замедления YouTube — автоматически в фоне, если YouTube подключён
+        if (melodia.youtube.hasKey) startUnblocker()
         // Раз в 5 секунд запоминаем место в играющей книге
         viewModelScope.launch {
             while (true) {
@@ -185,6 +201,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         melodia.tokens.yandexToken = t
         yandex.resetSession()
         login.value = LoginState.Idle
+        loginTarget.value = null
         loggedIn.value = true
         openTab(Screen.Home)
         loadHome()
@@ -363,7 +380,115 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         melodia.tokens.youtubeKey = key
         ytHasKey.value = melodia.youtube.hasKey
         ytPopular.value = Load.Idle
-        if (ytHasKey.value) loadYtPopular()
+        if (ytHasKey.value) {
+            loginTarget.value = null
+            if (!loggedIn.value) openTab(Screen.YouTube)
+            loadYtHome(force = true)
+            startUnblocker()
+        }
+    }
+
+    /** Вход через Google: QR-код на экране, подтверждение на телефоне. */
+    fun startGoogleLogin() {
+        googleJob?.cancel()
+        googleError.value = null
+        googleJob = viewModelScope.launch {
+            try {
+                val code = io { melodia.googleAuth.requestCode() }
+                googleCode.value = code
+                val deadline = System.currentTimeMillis() + code.expiresInSec * 1000L
+                while (System.currentTimeMillis() < deadline) {
+                    delay(code.intervalSec * 1000L)
+                    if (io { melodia.googleAuth.poll(code) }) {
+                        googleCode.value = null
+                        ytSignedIn.value = true
+                        ytHasKey.value = true
+                        loginTarget.value = null
+                        if (!loggedIn.value) openTab(Screen.YouTube)
+                        startUnblocker()
+                        loadYtPopular(); loadYtPlaylists()
+                        return@launch
+                    }
+                }
+                googleError.value = "Код истёк, попробуйте ещё раз"
+            } catch (e: Exception) {
+                googleError.value = e.readable()
+            }
+            googleCode.value = null
+        }
+    }
+
+    fun cancelGoogleLogin() { googleJob?.cancel(); googleCode.value = null }
+
+    fun googleSignOut() {
+        melodia.googleAuth.signOut()
+        ytSignedIn.value = false
+        ytHasKey.value = melodia.youtube.hasKey
+        ytPlaylists.value = Load.Idle
+    }
+
+    fun loadYtPlaylists() = viewModelScope.launch {
+        ytPlaylists.value = Load.Loading
+        ytPlaylists.value = try { Load.Ok(io { melodia.youtube.myPlaylists() }) } catch (e: Exception) { Load.Err(e.readable()) }
+    }
+
+    fun ytPlayPlaylist(p: YtPlaylist) = viewModelScope.launch {
+        try {
+            val videos = io { melodia.youtube.playlistVideos(p.id) }
+            if (videos.isEmpty()) message.value = "Плейлист пуст" else ytPlay(videos, 0)
+        } catch (e: Exception) {
+            message.value = e.readable()
+        }
+    }
+
+    /**
+     * Главная YouTube: Топ России, Новинки, Топ мира. Новинки — дорогой поиск по квоте,
+     * поэтому кэшируются на 12 часов.
+     */
+    fun loadYtHome(force: Boolean = false) = viewModelScope.launch {
+        if (ytRowsLoading.value || (!force && ytRows.value.isNotEmpty())) return@launch
+        ytRowsLoading.value = true
+        val rows = io {
+            val yt = melodia.youtube
+            listOfNotNull(
+                runCatching { "Топ России" to yt.popular("RU") }.getOrNull(),
+                runCatching { "Новинки" to cachedNewReleases() }.getOrNull(),
+                runCatching { "Топ мира" to yt.popular("US") }.getOrNull(),
+            ).filter { it.second.isNotEmpty() }
+        }
+        ytRows.value = rows
+        ytRowsLoading.value = false
+        if (rows.isEmpty()) message.value = "Не удалось загрузить YouTube. Проверьте вход и интернет."
+    }
+
+    private fun cachedNewReleases(): List<YtVideo> {
+        val ts = settings.getLong("yt_new_ts", 0)
+        if (System.currentTimeMillis() - ts < 12 * 3600 * 1000L) {
+            runCatching {
+                val arr = JSONArray(settings.getString("yt_new", "[]"))
+                val list = (0 until arr.length()).map { i ->
+                    val o = arr.getJSONObject(i)
+                    YtVideo(o.getString("id"), o.optString("t"), o.optString("c"), o.optString("p").ifBlank { null }, o.optInt("d"))
+                }
+                if (list.isNotEmpty()) return list
+            }
+        }
+        val fresh = melodia.youtube.newReleases()
+        val arr = JSONArray()
+        fresh.forEach { arr.put(JSONObject().put("id", it.id).put("t", it.title).put("c", it.channel).put("p", it.thumbUrl ?: "").put("d", it.durationSec)) }
+        settings.edit().putString("yt_new", arr.toString()).putLong("yt_new_ts", System.currentTimeMillis()).apply()
+        return fresh
+    }
+
+    fun startUnblocker() = viewModelScope.launch {
+        io { runCatching { melodia.unblocker.restoreAndCheck() } }
+        unblockStatus.value = melodia.unblocker.status
+    }
+
+    /** Видео не загрузилось — возможно, сменились блокировки: подбираем способ заново. */
+    fun ytPlaybackFailed() {
+        melodia.unblocker.reportFailure()
+        ytNext()
     }
 
     fun loadYtPopular() = viewModelScope.launch {

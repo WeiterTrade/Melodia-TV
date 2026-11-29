@@ -30,10 +30,14 @@ jobs:
           YANDEX_CLIENT_ID: ${{ secrets.YANDEX_CLIENT_ID }}
           YANDEX_CLIENT_SECRET: ${{ secrets.YANDEX_CLIENT_SECRET }}
           YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+          GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+          GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
         run: |
           echo "yandex.clientId=${YANDEX_CLIENT_ID}" > local.properties
           echo "yandex.clientSecret=${YANDEX_CLIENT_SECRET}" >> local.properties
           echo "youtube.apiKey=${YOUTUBE_API_KEY}" >> local.properties
+          echo "google.clientId=${GOOGLE_CLIENT_ID}" >> local.properties
+          echo "google.clientSecret=${GOOGLE_CLIENT_SECRET}" >> local.properties
 
       # Необязательно: свой ключ подписи (base64 от .jks) в Secrets → ARMUSIC_KEYSTORE_BASE64
       - name: Decode signing key

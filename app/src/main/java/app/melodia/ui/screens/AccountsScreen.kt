@@ -48,21 +48,38 @@ fun AccountsScreen(vm: MainViewModel) {
         Card(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(account?.displayName ?: "Яндекс Музыка", style = MaterialTheme.typography.titleMedium)
+                    Text("Яндекс Музыка", style = MaterialTheme.typography.titleMedium)
                     Text(
                         when {
+                            !vm.loggedIn.value -> "Не подключено"
                             account == null -> "Подключено"
-                            account.hasSubscription -> "Подписка Плюс активна"
-                            else -> "Без подписки — доступны только фрагменты треков"
+                            account.hasSubscription -> "${account.displayName} · подписка Плюс"
+                            else -> "${account.displayName} · нужна подписка"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                OutlinedButton(onClick = vm::logout) { Text("Выйти") }
+                if (vm.loggedIn.value) OutlinedButton(onClick = vm::logout) { Text("Выйти") }
+                else OutlinedButton(onClick = { vm.loginTarget.value = "yandex" }) { Text("Войти") }
             }
         }
 
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("YouTube", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        (if (vm.ytSignedIn.value) "Вход через Google выполнен" else if (vm.ytHasKey.value) "Подключено по ключу API" else "Не подключено") +
+                            "\nОбход замедления: ${vm.unblockStatus.value}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (vm.ytSignedIn.value) OutlinedButton(onClick = vm::googleSignOut) { Text("Выйти") }
+                else OutlinedButton(onClick = { vm.loginTarget.value = "youtube" }) { Text("Войти") }
+            }
+        }
         Card(Modifier.fillMaxWidth()) {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {

@@ -30,6 +30,8 @@ android {
         val clientId = localProps.getProperty("yandex.clientId").orEmpty()
             .ifBlank { "23cabbbdc6cd418abb4b39c32c41195d" }
         buildConfigField("String", "YANDEX_CLIENT_ID", "\"$clientId\"")
+        buildConfigField("String", "GOOGLE_CLIENT_ID", "\"${localProps.getProperty("google.clientId", "")}\"")
+        buildConfigField("String", "GOOGLE_CLIENT_SECRET", "\"${localProps.getProperty("google.clientSecret", "")}\"")
         buildConfigField("String", "YOUTUBE_API_KEY", "\"${localProps.getProperty("youtube.apiKey", "")}\"")
         buildConfigField("String", "YANDEX_CLIENT_SECRET", "\"${localProps.getProperty("yandex.clientSecret", "")}\"")
     }
@@ -93,4 +95,6 @@ dependencies {
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("androidx.webkit:webkit:1.12.1") // прокси для WebView (обход замедления)
+    implementation("com.google.zxing:core:3.5.3") // QR-код для входа на ТВ
 }
