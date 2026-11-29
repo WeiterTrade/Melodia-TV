@@ -77,7 +77,7 @@ fun HomeScreen(vm: MainViewModel) {
                         Text("Привет, ${data.account.displayName}", style = MaterialTheme.typography.headlineSmall)
                         if (!data.account.hasSubscription) {
                             Text(
-                                "Без подписки Плюс Яндекс отдаёт только фрагменты треков.",
+                                "Нужна подписка",
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 style = MaterialTheme.typography.bodySmall,
                             )

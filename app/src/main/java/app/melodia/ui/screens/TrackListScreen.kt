@@ -70,7 +70,7 @@ fun TrackListScreen(vm: MainViewModel, title: String) {
                         }
                         if (vm.hasSubscription) {
                             OutlinedButton(onClick = { vm.download(s.value) }) {
-                                Icon(Icons.Default.Download, null); Text(" Сохранить офлайн")
+                                Icon(Icons.Default.Download, null); Text(" Загрузить")
                             }
                         }
                     }
@@ -94,7 +94,7 @@ fun DownloadsScreen(vm: MainViewModel) {
             Text("Офлайн", style = MaterialTheme.typography.headlineSmall)
             if (tracks.isEmpty()) {
                 Text(
-                    "Здесь пока пусто. Откройте плейлист или «Мои треки» и нажмите «Сохранить офлайн».",
+                    "Здесь пока пусто. Откройте плейлист или «Мои треки» и нажмите «Загрузить».",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
