@@ -10,6 +10,8 @@ import app.melodia.data.Account
 import app.melodia.data.Album
 import app.melodia.data.Artist
 import app.melodia.data.ArtistPage
+import app.melodia.data.BookProgress
+import app.melodia.data.BookProgressStore
 import app.melodia.data.HomeItem
 import app.melodia.data.HomeRow
 import app.melodia.data.Source
@@ -74,6 +76,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     /** Трек, для которого открыто меню действий (долгое нажатие / «⋮»). */
     val importStatus = mutableStateOf<String?>(null)
     val importRunning = mutableStateOf(false)
+    // ---------- аудиокниги ----------
+    private val books = BookProgressStore(app)
+    /** Книга, открытая списком глав (null — обычный список треков). */
+    val listBook = mutableStateOf<Album?>(null)
+    /** Книга, которая сейчас играет — для неё сохраняется место и доступна скорость. */
+    val playingBook = mutableStateOf<Album?>(null)
+    val bookProgress = mutableStateOf<List<BookProgress>>(emptyList())
     val menuTrack = mutableStateOf<Track?>(null)
     private var currentQueue: List<Track> = emptyList()
     val message = mutableStateOf<String?>(null)
@@ -106,6 +115,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     init {
         offlineTracks.value = melodia.offline.tracks()
         recent.value = loadRecent()
+        bookProgress.value = books.all()
+        // Раз в 5 секунд запоминаем место в играющей книге
+        viewModelScope.launch {
+            while (true) {
+                delay(5_000)
+                saveBookProgress()
+            }
+        }
         if (loggedIn.value) loadHome()
     }
 
@@ -388,6 +405,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun openPlaylist(p: Playlist) = openList(p.title) { yandex.playlistTracks(p) }
 
     private fun openList(title: String, loader: () -> List<Track>) {
+        listBook.value = null
         open(Screen.TrackList(title))
         viewModelScope.launch {
             trackList.value = Load.Loading
@@ -408,7 +426,62 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun openBook(a: Album) = openList(a.title) { yandex.albumTracks(a.id) }
+    fun openBook(a: Album) {
+        openList(a.title) { yandex.albumTracks(a.id) }
+        listBook.value = a
+    }
+
+    fun progressFor(albumId: String): BookProgress? = bookProgress.value.find { it.albumId == albumId }
+
+    /** Запуск главы книги: с сохранённой скоростью, место будет запоминаться. */
+    fun playBook(book: Album, chapters: List<Track>, index: Int, positionMs: Long = 0) {
+        val speed = progressFor(book.id)?.speed ?: 1f
+        playingBook.value = book
+        currentQueue = chapters
+        player.play(chapters, index, positionMs, speed)
+        open(Screen.Player)
+    }
+
+    /** «Продолжить»: та же глава и минута, где остановились. */
+    fun resumeBook(p: BookProgress) = viewModelScope.launch {
+        try {
+            val chapters = io { yandex.albumTracks(p.albumId) }
+            val book = Album(p.albumId, p.title, p.author, p.coverUrl, chapters.size)
+            playBook(book, chapters, p.chapterIndex.coerceIn(0, (chapters.size - 1).coerceAtLeast(0)), p.positionMs)
+        } catch (e: Exception) {
+            message.value = e.readable()
+        }
+    }
+
+    fun forgetBook(albumId: String) {
+        books.remove(albumId)
+        bookProgress.value = books.all()
+    }
+
+    fun cycleSpeed() {
+        val steps = listOf(0.75f, 1f, 1.25f, 1.5f, 2f)
+        val cur = player.state.value.speed
+        val next = steps.firstOrNull { it > cur + 0.01f } ?: steps.first()
+        player.setSpeed(next)
+        player.refresh()
+        saveBookProgress(speedOverride = next)
+    }
+
+    private fun saveBookProgress(speedOverride: Float? = null) {
+        val book = playingBook.value ?: return
+        val s = player.state.value
+        val id = s.mediaId ?: return
+        val index = currentQueue.indexOfFirst { it.id == id }
+        if (index < 0) return
+        books.save(
+            BookProgress(
+                albumId = book.id, title = book.title, author = book.artist, coverUrl = book.coverUrl,
+                chapterIndex = index, chapterCount = currentQueue.size, positionMs = s.positionMs,
+                speed = speedOverride ?: s.speed, updatedAt = System.currentTimeMillis(),
+            )
+        )
+        bookProgress.value = books.all()
+    }
 
     fun search(query: String) {
         if (query.isBlank()) return
@@ -421,6 +494,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun playWave() = viewModelScope.launch {
         try {
             val tracks = io { yandex.myWave() }
+            saveBookProgress()
+            playingBook.value = null
             currentQueue = tracks
             player.play(tracks)
             open(Screen.Player)
@@ -433,6 +508,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val queue = if (shuffle) tracks.shuffled() else tracks
         val start = if (shuffle) 0 else index
         queue.getOrNull(start)?.let(::rememberPlayed)
+        saveBookProgress()
+        playingBook.value = null
         currentQueue = queue
         player.play(queue, start)
         open(Screen.Player)

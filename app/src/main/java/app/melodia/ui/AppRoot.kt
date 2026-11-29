@@ -91,6 +91,7 @@ fun AppRoot(vm: MainViewModel) {
                             liked = id != null && id in vm.likedIds.value,
                             onLike = { id?.let(vm::toggleLike) },
                             onMenu = { vm.showMenu(vm.currentTrack()) },
+                            onSpeed = if (vm.playingBook.value != null) vm::cycleSpeed else null,
                         )
                     }
                     Screen.Albums -> AlbumsScreen(vm)

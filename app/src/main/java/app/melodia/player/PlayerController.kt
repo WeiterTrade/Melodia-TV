@@ -21,6 +21,7 @@ data class PlayerUiState(
     val artworkUrl: String? = null,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
+    val speed: Float = 1f,
     val error: String? = null,
 )
 
@@ -47,7 +48,7 @@ class PlayerController(context: Context) {
         }, ContextCompat.getMainExecutor(context))
     }
 
-    fun play(tracks: List<Track>, startIndex: Int = 0) {
+    fun play(tracks: List<Track>, startIndex: Int = 0, startPositionMs: Long = 0, speed: Float = 1f) {
         val playable = tracks.filter { it.available }
         if (playable.isEmpty()) return
         val start = playable.indexOfFirst { it.id == tracks.getOrNull(startIndex)?.id }.coerceAtLeast(0)
@@ -65,11 +66,14 @@ class PlayerController(context: Context) {
                 .build()
         }
         withController {
-            it.setMediaItems(items, start, 0)
+            it.setMediaItems(items, start, startPositionMs)
+            it.setPlaybackSpeed(speed)
             it.prepare()
             it.play()
         }
     }
+
+    fun setSpeed(speed: Float) = withController { it.setPlaybackSpeed(speed) }
 
     fun togglePlay() = withController { if (it.isPlaying) it.pause() else it.play() }
     fun next() = withController { it.seekToNextMediaItem() }
@@ -90,6 +94,7 @@ class PlayerController(context: Context) {
             artworkUrl = md.artworkUri?.toString(),
             positionMs = c.currentPosition,
             durationMs = maxOf(c.duration, 0),
+            speed = c.playbackParameters.speed,
             error = c.playerError?.message,
         )
     }

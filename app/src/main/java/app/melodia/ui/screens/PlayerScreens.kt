@@ -66,6 +66,7 @@ fun NowPlayingScreen(
     liked: Boolean = false,
     onLike: (() -> Unit)? = null,
     onMenu: (() -> Unit)? = null,
+    onSpeed: (() -> Unit)? = null,
 ) {
     val s = player.state.value
     val tv = LocalIsTv.current
@@ -109,6 +110,12 @@ fun NowPlayingScreen(
                             Modifier.size(30.dp),
                             tint = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         )
+                    }
+                }
+                if (onSpeed != null) {
+                    // Скорость чтения для аудиокниг
+                    androidx.compose.material3.TextButton(onClick = onSpeed) {
+                        Text(if (s.speed % 1f == 0f) "${s.speed.toInt()}×" else "${s.speed}×")
                     }
                 }
                 if (onMenu != null && s.mediaId != null) {

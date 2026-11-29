@@ -57,15 +57,30 @@ fun TrackListScreen(vm: MainViewModel, title: String) {
         is Load.Ok -> {
             val first = remember { FocusRequester() }
             LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+            val book = vm.listBook.value
+            val progress = book?.let { vm.progressFor(it.id) }
+            val playAt: (Int) -> Unit = { i -> if (book != null) vm.playBook(book, s.value, i) else vm.play(s.value, i) }
             Tracks(
                 tracks = s.value,
                 header = {
                     Text(title, style = MaterialTheme.typography.headlineSmall)
+                    if (progress != null) {
+                        Text(
+                            "Вы остановились: глава ${progress.chapterIndex + 1} из ${s.value.size}, " +
+                                app.melodia.ui.components.formatTime(progress.positionMs),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Button(onClick = { vm.play(s.value, 0) }, Modifier.focusRequester(first)) {
-                            Icon(Icons.Default.PlayArrow, null); Text(" Слушать")
+                        if (book != null && progress != null) {
+                            Button(onClick = { vm.resumeBook(progress) }, Modifier.focusRequester(first)) {
+                                Icon(Icons.Default.PlayArrow, null); Text(" Продолжить")
+                            }
+                            OutlinedButton(onClick = { vm.playBook(book, s.value, 0) }) { Text("С начала") }
+                        } else Button(onClick = { playAt(0) }, Modifier.focusRequester(first)) {
+                            Icon(Icons.Default.PlayArrow, null); Text(if (book != null) " Слушать" else " Слушать")
                         }
-                        OutlinedButton(onClick = { vm.play(s.value, 0, shuffle = true) }) {
+                        if (book == null) OutlinedButton(onClick = { vm.play(s.value, 0, shuffle = true) }) {
                             Icon(Icons.Default.Shuffle, null); Text(" Перемешать")
                         }
                         if (vm.hasSubscription) {
@@ -75,7 +90,7 @@ fun TrackListScreen(vm: MainViewModel, title: String) {
                         }
                     }
                 },
-                onClick = { i -> vm.play(s.value, i) },
+                onClick = playAt,
                 liked = vm.likedIds.value,
                 onLike = vm::toggleLike,
                 onMenu = vm::showMenu,

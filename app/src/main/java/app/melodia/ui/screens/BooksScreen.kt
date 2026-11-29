@@ -18,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -65,6 +66,33 @@ fun BooksScreen(vm: MainViewModel) {
                     keyboardActions = KeyboardActions(onSearch = { vm.searchBooks(query) }),
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+        }
+        val started = vm.bookProgress.value
+        if (started.isNotEmpty()) {
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Text("Продолжить слушать", style = MaterialTheme.typography.titleLarge)
+            }
+            items(started, key = { "p:${it.albumId}" }) { p ->
+                FocusSurface(onClick = { vm.resumeBook(p) }, onLongClick = { vm.forgetBook(p.albumId) }) {
+                    Column(Modifier.padding(10.dp)) {
+                        Cover(p.coverUrl, Modifier.fillMaxWidth().aspectRatio(1f))
+                        Spacer(Modifier.size(6.dp))
+                        if (p.chapterCount > 0) {
+                            LinearProgressIndicator(
+                                progress = { (p.chapterIndex + 1f) / p.chapterCount },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Spacer(Modifier.size(6.dp))
+                        }
+                        Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            "Глава ${p.chapterIndex + 1}" + if (p.chapterCount > 0) " из ${p.chapterCount}" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         }
         section("Результаты поиска", vm.bookResults.value, emptyText = "Аудиокниги не найдены", vm)
