@@ -63,6 +63,22 @@ fun AccountsScreen(vm: MainViewModel) {
             }
         }
 
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Скачанное", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "Треков: ${vm.offlineTracks.value.size}. Хранятся внутри приложения и удаляются при выходе.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                if (vm.offlineTracks.value.isNotEmpty()) {
+                    OutlinedButton(onClick = vm::clearDownloads) { Text("Удалить всё") }
+                }
+            }
+        }
+
         Text("Тема оформления", style = MaterialTheme.typography.titleLarge)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -28,7 +28,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
 import app.melodia.ui.screens.AccountsScreen
+import app.melodia.ui.screens.AlbumsScreen
+import app.melodia.ui.screens.ArtistScreen
+import app.melodia.ui.screens.ArtistsScreen
+import app.melodia.ui.screens.DownloadsScreen
 import app.melodia.ui.screens.BooksScreen
 import app.melodia.ui.screens.HomeScreen
 import app.melodia.ui.screens.LoginScreen
@@ -77,7 +82,16 @@ fun AppRoot(vm: MainViewModel) {
                     Screen.Search -> SearchScreen(vm)
                     Screen.Books -> BooksScreen(vm)
                     Screen.Accounts -> AccountsScreen(vm)
-                    Screen.Player -> NowPlayingScreen(vm.player)
+                    Screen.Player -> {
+                        val id = vm.player.state.value.mediaId
+                        NowPlayingScreen(vm.player, liked = id != null && id in vm.likedIds.value) {
+                            id?.let(vm::toggleLike)
+                        }
+                    }
+                    Screen.Albums -> AlbumsScreen(vm)
+                    Screen.Downloads -> DownloadsScreen(vm)
+                    Screen.Artists -> ArtistsScreen(vm)
+                    is Screen.Artist -> ArtistScreen(vm, current.name)
                     is Screen.TrackList -> TrackListScreen(vm, current.title)
                 }
             }
@@ -99,6 +113,7 @@ fun AppRoot(vm: MainViewModel) {
                     }
                     Column(Modifier.weight(1f)) {
                         content(Modifier.weight(1f))
+                        DownloadStrip(vm)
                         if (showMini) MiniPlayer(vm.player) { vm.open(Screen.Player) }
                     }
                 }
@@ -108,6 +123,7 @@ fun AppRoot(vm: MainViewModel) {
                 snackbarHost = { SnackbarHost(snackbar) },
                 bottomBar = {
                     Column {
+                        DownloadStrip(vm)
                         if (showMini) MiniPlayer(vm.player) { vm.open(Screen.Player) }
                         NavigationBar {
                             tabs.forEach { t ->
@@ -123,5 +139,18 @@ fun AppRoot(vm: MainViewModel) {
                 },
             ) { pad -> content(Modifier.padding(pad).fillMaxSize()) }
         }
+    }
+}
+
+@Composable
+private fun DownloadStrip(vm: MainViewModel) {
+    val text = vm.downloading.value ?: return
+    androidx.compose.foundation.layout.Row(
+        Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+    ) {
+        Text(text, style = MaterialTheme.typography.bodySmall, maxLines = 1, modifier = Modifier.weight(1f),
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        androidx.compose.material3.TextButton(onClick = vm::cancelDownload) { Text("Остановить") }
     }
 }

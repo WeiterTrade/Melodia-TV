@@ -2,6 +2,8 @@ package app.melodia.data.yandex
 
 import app.melodia.data.Account
 import app.melodia.data.Album
+import app.melodia.data.Artist
+import app.melodia.data.ArtistPage
 import app.melodia.data.ApiException
 import app.melodia.data.MusicProvider
 import app.melodia.data.Playlist
@@ -47,14 +49,53 @@ class YandexProvider(
     }
 
     override fun likedTracks(): List<Track> {
-        val uid = account().uid
-        val items = get("/users/$uid/likes/tracks")
-            .getJSONObject("result").getJSONObject("library").optJSONArray("tracks") ?: JSONArray()
-        val ids = items.objects().take(MAX_LIKED).map { o ->
+        val ids = likedItems().take(MAX_LIKED).map { o ->
             val album = o.optString("albumId")
             if (album.isNotBlank()) "${o.getString("id")}:$album" else o.getString("id")
         }
         return tracksByIds(ids)
+    }
+
+    /** id всех лайкнутых треков — чтобы рисовать сердечки. */
+    fun likedTrackIds(): Set<String> = likedItems().map { it.optString("id") }.toSet()
+
+    private fun likedItems(): List<JSONObject> {
+        val uid = account().uid
+        return (get("/users/$uid/likes/tracks")
+            .getJSONObject("result").getJSONObject("library").optJSONArray("tracks") ?: JSONArray()).objects()
+    }
+
+    /** Поставить или снять «нравится» — синхронизируется с аккаунтом Яндекса. */
+    fun setLiked(trackId: String, liked: Boolean) {
+        val uid = account().uid
+        post("/users/$uid/likes/tracks/${if (liked) "add-multiple" else "remove"}", mapOf("track-ids" to trackId))
+    }
+
+    fun likedAlbums(): List<Album> {
+        val uid = account().uid
+        val arr = get("/users/$uid/likes/albums?rich=true").optJSONArray("result") ?: JSONArray()
+        return arr.objects().mapNotNull { it.optJSONObject("album") ?: it }.filterNot(::isAudiobook).map(::parseAlbum)
+    }
+
+    fun likedArtists(): List<Artist> {
+        val uid = account().uid
+        val arr = get("/users/$uid/likes/artists?with-timestamps=false").optJSONArray("result") ?: JSONArray()
+        return arr.objects().map { it.optJSONObject("artist") ?: it }.map(::parseArtist)
+    }
+
+    fun artistPage(artistId: String): ArtistPage {
+        val res = get("/artists/$artistId/brief-info").getJSONObject("result")
+        return ArtistPage(
+            artist = parseArtist(res.getJSONObject("artist")),
+            popularTracks = (res.optJSONArray("popularTracks") ?: JSONArray()).objects().mapNotNull(::parseTrack),
+            albums = (res.optJSONArray("albums") ?: JSONArray()).objects().map(::parseAlbum),
+        )
+    }
+
+    private fun parseArtist(o: JSONObject): Artist {
+        val cover = o.optJSONObject("cover")?.optString("uri")?.takeIf { it.isNotBlank() }
+            ?: o.optString("ogImage").takeIf { it.isNotBlank() }
+        return Artist(o.optString("id"), o.optString("name"), cover?.let(::coverUrl))
     }
 
     override fun playlists(): List<Playlist> {

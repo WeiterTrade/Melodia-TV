@@ -29,6 +29,18 @@ data class Album(
     val trackCount: Int,
 )
 
+data class Artist(
+    val id: String,
+    val name: String,
+    val coverUrl: String?,
+)
+
+data class ArtistPage(
+    val artist: Artist,
+    val popularTracks: List<Track>,
+    val albums: List<Album>,
+)
+
 data class Account(
     val uid: Long,
     val displayName: String,

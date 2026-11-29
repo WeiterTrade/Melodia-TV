@@ -1,6 +1,7 @@
 package app.melodia
 
 import android.app.Application
+import app.melodia.data.OfflineStore
 import app.melodia.data.TokenStore
 import app.melodia.data.yandex.YandexAuth
 import app.melodia.data.yandex.YandexProvider
@@ -20,6 +21,7 @@ class MelodiaApp : Application() {
         private set
     lateinit var yandexAuth: YandexAuth
         private set
+    val offline: OfflineStore by lazy { OfflineStore(this, http) { yandex.streamUrl(it) } }
 
     override fun onCreate() {
         super.onCreate()

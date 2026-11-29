@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -55,7 +57,7 @@ fun TickWhilePlaying(player: PlayerController) {
 }
 
 @Composable
-fun NowPlayingScreen(player: PlayerController) {
+fun NowPlayingScreen(player: PlayerController, liked: Boolean = false, onLike: (() -> Unit)? = null) {
     val s = player.state.value
     val tv = LocalIsTv.current
     val playFocus = remember { FocusRequester() }
@@ -87,6 +89,16 @@ fun NowPlayingScreen(player: PlayerController) {
                 }
                 Ctl(Icons.Default.Forward10, "+10 с") { player.seekBy(10_000) }
                 Ctl(Icons.Default.SkipNext, "Вперёд") { player.next() }
+                if (onLike != null && s.mediaId != null) {
+                    IconButton(onClick = onLike, modifier = Modifier.size(52.dp)) {
+                        Icon(
+                            if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            if (liked) "Убрать из Моих треков" else "Добавить в Мои треки",
+                            Modifier.size(30.dp),
+                            tint = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
             }
         }
     }

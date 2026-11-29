@@ -12,7 +12,14 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Album
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,12 +42,19 @@ import app.melodia.ui.components.Loading
 import app.melodia.ui.components.PlaylistCard
 import app.melodia.ui.theme.LocalIsTv
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HomeScreen(vm: MainViewModel) {
     val tv = LocalIsTv.current
     when (val h = vm.home.value) {
         Load.Idle, Load.Loading -> Loading()
-        is Load.Err -> ErrorBox(h.message) { vm.loadHome() }
+        is Load.Err -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(Modifier.weight(1f)) { ErrorBox(h.message) { vm.loadHome() } }
+            // Без интернета можно слушать скачанное
+            if (vm.offlineTracks.value.isNotEmpty()) {
+                BigAction("Скачанное", Icons.Default.DownloadDone, Modifier.padding(bottom = 32.dp)) { vm.openDownloads() }
+            }
+        }
         is Load.Ok -> {
             val data = h.value
             val first = remember { FocusRequester() }
@@ -63,9 +77,17 @@ fun HomeScreen(vm: MainViewModel) {
                             )
                         }
                         Spacer(Modifier.size(16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
                             BigAction("Моя волна", Icons.Default.GraphicEq, Modifier.focusRequester(first)) { vm.playWave() }
-                            BigAction("Мне нравится", Icons.Default.Favorite) { vm.openLiked() }
+                            BigAction("Мои треки", Icons.Default.Favorite) { vm.openLiked() }
+                            BigAction("Альбомы", Icons.Default.Album) { vm.openAlbums() }
+                            BigAction("Исполнители", Icons.Default.Person) { vm.openArtists() }
+                            if (data.account.hasSubscription || vm.offlineTracks.value.isNotEmpty()) {
+                                BigAction("Скачанное", Icons.Default.DownloadDone) { vm.openDownloads() }
+                            }
                         }
                     }
                 }

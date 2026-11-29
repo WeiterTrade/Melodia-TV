@@ -18,7 +18,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -97,9 +102,16 @@ fun PlaylistCard(p: Playlist, onClick: () -> Unit, modifier: Modifier = Modifier
 }
 
 @Composable
-fun TrackRow(t: Track, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun TrackRow(
+    t: Track,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    liked: Boolean? = null,
+    onLike: (() -> Unit)? = null,
+) {
     val tv = LocalIsTv.current
-    FocusSurface(onClick, modifier.fillMaxWidth()) {
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    FocusSurface(onClick, Modifier.weight(1f)) {
         Row(
             Modifier.padding(horizontal = 12.dp, vertical = if (tv) 10.dp else 6.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -121,6 +133,38 @@ fun TrackRow(t: Track, onClick: () -> Unit, modifier: Modifier = Modifier) {
                 )
             }
             Text(formatTime(t.durationMs), style = MaterialTheme.typography.bodySmall, modifier = Modifier.width(48.dp))
+        }
+    }
+    if (onLike != null && liked != null) {
+        // На ТВ до сердечка доходят стрелкой вправо от строки трека
+        IconButton(onClick = onLike) {
+            Icon(
+                if (liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                if (liked) "Убрать из Моих треков" else "Добавить в Мои треки",
+                tint = if (liked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+    }
+}
+
+/** Карточка альбома / исполнителя / книги. round = круглая обложка (исполнитель). */
+@Composable
+fun MediaCard(title: String, subtitle: String, coverUrl: String?, round: Boolean = false, onClick: () -> Unit) {
+    FocusSurface(onClick) {
+        Column(Modifier.padding(10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Cover(
+                coverUrl,
+                Modifier.fillMaxWidth().aspectRatio(1f).then(if (round) Modifier.clip(CircleShape) else Modifier),
+            )
+            Spacer(Modifier.size(8.dp))
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                textAlign = if (round) TextAlign.Center else TextAlign.Start, modifier = Modifier.fillMaxWidth())
+            if (subtitle.isNotBlank()) Text(
+                subtitle, style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                textAlign = if (round) TextAlign.Center else TextAlign.Start, modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

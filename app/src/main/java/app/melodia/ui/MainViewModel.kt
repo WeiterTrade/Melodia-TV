@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import app.melodia.MelodiaApp
 import app.melodia.data.Account
 import app.melodia.data.Album
+import app.melodia.data.Artist
+import app.melodia.data.ArtistPage
 import app.melodia.data.ApiException
 import app.melodia.data.Playlist
 import app.melodia.data.Track
@@ -31,6 +33,10 @@ sealed interface Screen {
     data object Home : Screen
     data object Search : Screen
     data object Books : Screen
+    data object Albums : Screen
+    data object Downloads : Screen
+    data object Artists : Screen
+    data class Artist(val name: String) : Screen
     data object Accounts : Screen
     data object Player : Screen
     data class TrackList(val title: String) : Screen
@@ -59,6 +65,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val trackList = mutableStateOf<Load<List<Track>>>(Load.Idle)
     val searchResults = mutableStateOf<Load<List<Track>>>(Load.Idle)
     val message = mutableStateOf<String?>(null)
+    val likedIds = mutableStateOf<Set<String>>(emptySet())
+    val albums = mutableStateOf<Load<List<Album>>>(Load.Idle)
+    val artists = mutableStateOf<Load<List<Artist>>>(Load.Idle)
+    val artistPage = mutableStateOf<Load<ArtistPage>>(Load.Idle)
+    val offlineTracks = mutableStateOf<List<Track>>(emptyList())
+    val downloading = mutableStateOf<String?>(null)
+    private var downloadJob: Job? = null
     val myBooks = mutableStateOf<Load<List<Album>>>(Load.Idle)
     val bookResults = mutableStateOf<Load<List<Album>>>(Load.Idle)
 
@@ -77,6 +90,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private var loginJob: Job? = null
 
     init {
+        offlineTracks.value = melodia.offline.tracks()
         if (loggedIn.value) loadHome()
     }
 
@@ -141,6 +155,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         yandex.resetSession()
         // Сбрасываем сессию страницы входа, чтобы можно было войти в другой аккаунт
         runCatching { android.webkit.CookieManager.getInstance().removeAllCookies(null) }
+        clearDownloads()
         home.value = Load.Idle
         loggedIn.value = false
     }
@@ -150,14 +165,112 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun loadHome() = viewModelScope.launch {
         home.value = Load.Loading
         home.value = try {
-            Load.Ok(io { HomeData(yandex.account(), yandex.playlists()) })
+            Load.Ok(io { HomeData(yandex.account(), yandex.playlists()) }).also {
+                refreshLikes()
+                // Подписка закончилась — скачанное больше недоступно, как в официальном приложении
+                if (!it.value.account.hasSubscription) clearDownloads()
+            }
         } catch (e: Exception) {
             if (e is ApiException && e.code == 401) logout()
             Load.Err(e.readable())
         }
     }
 
-    fun openLiked() = openList("Мне нравится") { yandex.likedTracks() }
+    fun openLiked() = openList("Мои треки") { yandex.likedTracks() }
+
+    fun refreshLikes() = viewModelScope.launch {
+        runCatching { io { yandex.likedTrackIds() } }.onSuccess { likedIds.value = it }
+    }
+
+    /** Сердечко: сразу меняем в интерфейсе, при ошибке откатываем. */
+    fun toggleLike(trackId: String) {
+        val like = trackId !in likedIds.value
+        likedIds.value = if (like) likedIds.value + trackId else likedIds.value - trackId
+        viewModelScope.launch {
+            try {
+                io { yandex.setLiked(trackId, like) }
+            } catch (e: Exception) {
+                likedIds.value = if (like) likedIds.value - trackId else likedIds.value + trackId
+                message.value = "Не удалось сохранить: ${e.readable()}"
+            }
+        }
+    }
+
+    fun openAlbums() {
+        open(Screen.Albums)
+        viewModelScope.launch {
+            albums.value = Load.Loading
+            albums.value = try { Load.Ok(io { yandex.likedAlbums() }) } catch (e: Exception) { Load.Err(e.readable()) }
+        }
+    }
+
+    fun openArtists() {
+        open(Screen.Artists)
+        viewModelScope.launch {
+            artists.value = Load.Loading
+            artists.value = try { Load.Ok(io { yandex.likedArtists() }) } catch (e: Exception) { Load.Err(e.readable()) }
+        }
+    }
+
+    fun openArtist(a: Artist) {
+        open(Screen.Artist(a.name))
+        viewModelScope.launch {
+            artistPage.value = Load.Loading
+            artistPage.value = try { Load.Ok(io { yandex.artistPage(a.id) }) } catch (e: Exception) { Load.Err(e.readable()) }
+        }
+    }
+
+    val hasSubscription: Boolean
+        get() = (home.value as? Load.Ok)?.value?.account?.hasSubscription == true
+
+    fun download(tracks: List<Track>) {
+        if (!hasSubscription) {
+            message.value = "Скачивание доступно только с подпиской Плюс"
+            return
+        }
+        if (downloadJob?.isActive == true) {
+            message.value = "Уже идёт скачивание"
+            return
+        }
+        val todo = tracks.filter { it.available && offlineTracks.value.none { o -> o.id == it.id } }
+        if (todo.isEmpty()) {
+            message.value = "Всё уже скачано"
+            return
+        }
+        downloadJob = viewModelScope.launch {
+            var ok = 0
+            todo.forEachIndexed { i, t ->
+                downloading.value = "Скачиваю ${i + 1} из ${todo.size}: ${t.title}"
+                runCatching { io { melodia.offline.download(t) } }.onSuccess { ok++ }
+                offlineTracks.value = melodia.offline.tracks()
+            }
+            downloading.value = null
+            message.value = "Скачано треков: $ok из ${todo.size}"
+        }
+    }
+
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloading.value = null
+    }
+
+    fun removeDownload(id: String) = viewModelScope.launch {
+        io { melodia.offline.remove(id) }
+        offlineTracks.value = melodia.offline.tracks()
+    }
+
+    fun clearDownloads() {
+        downloadJob?.cancel()
+        downloading.value = null
+        viewModelScope.launch {
+            io { melodia.offline.clear() }
+            offlineTracks.value = emptyList()
+        }
+    }
+
+    fun openDownloads() = open(Screen.Downloads)
+
+    fun openAlbum(a: Album) = openList(a.title) { yandex.albumTracks(a.id) }
 
     fun openPlaylist(p: Playlist) = openList(p.title) { yandex.playlistTracks(p) }
 

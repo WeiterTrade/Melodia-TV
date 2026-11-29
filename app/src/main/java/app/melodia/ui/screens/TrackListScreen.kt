@@ -9,6 +9,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shuffle
@@ -57,12 +59,48 @@ fun TrackListScreen(vm: MainViewModel, title: String) {
                         OutlinedButton(onClick = { vm.play(s.value, 0, shuffle = true) }) {
                             Icon(Icons.Default.Shuffle, null); Text(" Перемешать")
                         }
+                        if (vm.hasSubscription) {
+                            OutlinedButton(onClick = { vm.download(s.value) }) {
+                                Icon(Icons.Default.Download, null); Text(" Скачать")
+                            }
+                        }
                     }
                 },
                 onClick = { i -> vm.play(s.value, i) },
+                liked = vm.likedIds.value,
+                onLike = vm::toggleLike,
             )
         }
     }
+}
+
+/** Скачанные треки: играют без интернета, удаляются кнопкой справа от трека. */
+@Composable
+fun DownloadsScreen(vm: MainViewModel) {
+    val tracks = vm.offlineTracks.value
+    Tracks(
+        tracks = tracks,
+        header = {
+            Text("Скачанное", style = MaterialTheme.typography.headlineSmall)
+            if (tracks.isEmpty()) {
+                Text(
+                    "Здесь пока пусто. Откройте плейлист или «Мои треки» и нажмите «Скачать».",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Button(onClick = { vm.play(tracks, 0) }) { Icon(Icons.Default.PlayArrow, null); Text(" Слушать") }
+                    OutlinedButton(onClick = { vm.play(tracks, 0, shuffle = true) }) {
+                        Icon(Icons.Default.Shuffle, null); Text(" Перемешать")
+                    }
+                }
+            }
+        },
+        onClick = { i -> vm.play(tracks, i) },
+        liked = vm.likedIds.value,
+        onLike = vm::toggleLike,
+        onRemove = { id -> vm.removeDownload(id) },
+    )
 }
 
 @Composable
@@ -90,11 +128,20 @@ fun SearchScreen(vm: MainViewModel) {
             }
         },
         onClick = { i -> (results as? Load.Ok)?.let { vm.play(it.value, i) } },
+        liked = vm.likedIds.value,
+        onLike = vm::toggleLike,
     )
 }
 
 @Composable
-private fun Tracks(tracks: List<Track>, header: @Composable () -> Unit, onClick: (Int) -> Unit) {
+private fun Tracks(
+    tracks: List<Track>,
+    header: @Composable () -> Unit,
+    onClick: (Int) -> Unit,
+    liked: Set<String>,
+    onLike: (String) -> Unit,
+    onRemove: ((String) -> Unit)? = null,
+) {
     val tv = LocalIsTv.current
     LazyColumn(
         contentPadding = PaddingValues(if (tv) 32.dp else 16.dp),
@@ -102,7 +149,14 @@ private fun Tracks(tracks: List<Track>, header: @Composable () -> Unit, onClick:
     ) {
         item { androidx.compose.foundation.layout.Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { header() } }
         itemsIndexed(tracks, key = { i, t -> "$i:${t.id}" }) { i, t ->
-            TrackRow(t, onClick = { onClick(i) })
+            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                TrackRow(t, onClick = { onClick(i) }, Modifier.weight(1f), liked = t.id in liked, onLike = { onLike(t.id) })
+                if (onRemove != null) {
+                    androidx.compose.material3.IconButton(onClick = { onRemove(t.id) }) {
+                        Icon(Icons.Default.Delete, "Удалить из скачанного")
+                    }
+                }
+            }
         }
     }
 }

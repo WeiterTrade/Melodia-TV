@@ -14,6 +14,7 @@ import app.melodia.data.Track
 
 data class PlayerUiState(
     val hasMedia: Boolean = false,
+    val mediaId: String? = null,
     val isPlaying: Boolean = false,
     val title: String = "",
     val artist: String = "",
@@ -82,6 +83,7 @@ class PlayerController(context: Context) {
         val md = c.mediaMetadata
         state.value = PlayerUiState(
             hasMedia = c.mediaItemCount > 0,
+            mediaId = c.currentMediaItem?.mediaId,
             isPlaying = c.isPlaying,
             title = md.title?.toString().orEmpty(),
             artist = md.artist?.toString().orEmpty(),
