@@ -456,9 +456,36 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 runCatching { "Топ мира" to yt.popular("US") }.getOrNull(),
             ).filter { it.second.isNotEmpty() }
         }
-        ytRows.value = rows
+        ytRows.value = rows.map { (t, l) -> t to withCachedCovers(l) }
         ytRowsLoading.value = false
         if (rows.isEmpty()) message.value = "Не удалось загрузить YouTube. Проверьте вход и интернет."
+        resolveCovers(rows.flatMap { it.second })
+    }
+
+    /** Подставляет уже найденные обложки релизов вместо кадров из клипов. */
+    private fun withCachedCovers(list: List<YtVideo>): List<YtVideo> =
+        list.map { v -> if (v.isArtTrack) v else melodia.covers.cached(v.id)?.let { v.copy(thumbUrl = it) } ?: v }
+
+    private var coverJob: Job? = null
+
+    /** В фоне ищет обложки для клипов и обновляет полки, поиск и очередь по мере нахождения. */
+    private fun resolveCovers(list: List<YtVideo>) {
+        val todo = list.filter { !it.isArtTrack && !melodia.covers.isKnown(it.id) }.distinctBy { it.id }
+        if (todo.isEmpty()) return
+        coverJob?.cancel()
+        coverJob = viewModelScope.launch {
+            todo.forEachIndexed { i, v ->
+                io { melodia.covers.resolve(v) }
+                if (i % 8 == 7 || i == todo.lastIndex) refreshCovers()
+                delay(250) // бережно к лимиту каталога
+            }
+        }
+    }
+
+    private fun refreshCovers() {
+        ytRows.value = ytRows.value.map { (t, l) -> t to withCachedCovers(l) }
+        (ytResults.value as? Load.Ok)?.let { ytResults.value = Load.Ok(withCachedCovers(it.value)) }
+        ytQueue.value = withCachedCovers(ytQueue.value)
     }
 
     private fun cachedNewReleases(): List<YtVideo> {
@@ -500,7 +527,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         if (q.isBlank()) return
         viewModelScope.launch {
             ytResults.value = Load.Loading
-            ytResults.value = try { Load.Ok(io { melodia.youtube.search(q) }) } catch (e: Exception) { Load.Err(e.readable()) }
+            ytResults.value = try {
+                val found = io { melodia.youtube.search(q) }
+                resolveCovers(found)
+                Load.Ok(withCachedCovers(found))
+            } catch (e: Exception) { Load.Err(e.readable()) }
         }
     }
 
