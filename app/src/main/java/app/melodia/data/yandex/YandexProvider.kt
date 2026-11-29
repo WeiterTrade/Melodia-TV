@@ -4,6 +4,8 @@ import app.melodia.data.Account
 import app.melodia.data.Album
 import app.melodia.data.Artist
 import app.melodia.data.ArtistPage
+import app.melodia.data.HomeItem
+import app.melodia.data.HomeRow
 import app.melodia.data.ApiException
 import app.melodia.data.MusicProvider
 import app.melodia.data.Playlist
@@ -101,15 +103,54 @@ class YandexProvider(
     override fun playlists(): List<Playlist> {
         val uid = account().uid
         val arr = get("/users/$uid/playlists/list").optJSONArray("result") ?: JSONArray()
-        return arr.objects().map { o ->
-            Playlist(
-                ownerUid = o.optJSONObject("owner")?.optLong("uid") ?: uid,
-                kind = o.getLong("kind"),
-                title = o.optString("title"),
-                trackCount = o.optInt("trackCount"),
-                coverUrl = playlistCover(o),
-            )
-        }
+        return arr.objects().map { parsePlaylist(it, uid) }
+    }
+
+    private fun parsePlaylist(o: JSONObject, defaultUid: Long) = Playlist(
+        ownerUid = o.optJSONObject("owner")?.optLong("uid")?.takeIf { it != 0L } ?: o.optLong("uid", defaultUid),
+        kind = o.optLong("kind"),
+        title = o.optString("title"),
+        trackCount = o.optInt("trackCount"),
+        coverUrl = playlistCover(o),
+    )
+
+    // ---------- полки главной страницы ----------
+
+    /** Плейлисты, собранные Яндексом лично для вас (Премьера, Дежавю, Плейлист дня и др.). */
+    fun personalPlaylists(): HomeRow? {
+        val blocks = get("/landing3?blocks=personalplaylists").getJSONObject("result").optJSONArray("blocks") ?: return null
+        val items = blocks.objects().flatMap { b -> (b.optJSONArray("entities") ?: JSONArray()).objects() }
+            .mapNotNull { e -> e.optJSONObject("data")?.let { it.optJSONObject("data") ?: it } }
+            .filter { it.has("kind") }
+            .map { HomeItem.PlaylistItem(parsePlaylist(it, account().uid)) }
+        return if (items.isEmpty()) null else HomeRow("Собрано для вас", items)
+    }
+
+    fun newReleases(): HomeRow? {
+        val ids = get("/landing3/new-releases").getJSONObject("result").optJSONArray("newReleases") ?: return null
+        val list = (0 until minOf(ids.length(), 20)).map { ids.get(it).toString() }
+        if (list.isEmpty()) return null
+        val albums = (post("/albums", mapOf("album-ids" to list.joinToString(","))).optJSONArray("result") ?: JSONArray())
+            .objects().map(::parseAlbum)
+        return HomeRow("Новые релизы", albums.map { HomeItem.AlbumItem(it) })
+    }
+
+    fun newPlaylists(): HomeRow? {
+        val arr = get("/landing3/new-playlists").getJSONObject("result").optJSONArray("newPlaylists") ?: return null
+        val ids = arr.objects().take(15).map { "${it.optLong("uid")}:${it.optLong("kind")}" }
+        if (ids.isEmpty()) return null
+        val pls = (post("/playlists/list", mapOf("playlistIds" to ids.joinToString(","))).optJSONArray("result") ?: JSONArray())
+            .objects().map { parsePlaylist(it, 0) }
+        return HomeRow("Новые плейлисты", pls.map { HomeItem.PlaylistItem(it) })
+    }
+
+    /** Чарт: первые 10 треков на полке, все 100 — по кнопке. */
+    fun chart(): HomeRow? {
+        val chart = get("/landing3/chart").getJSONObject("result").optJSONObject("chart") ?: return null
+        val tracks = (chart.optJSONArray("tracks") ?: JSONArray()).objects()
+            .mapNotNull { it.optJSONObject("track")?.let(::parseTrack) }
+        if (tracks.isEmpty()) return null
+        return HomeRow("Чарт", tracks.take(10).mapIndexed { i, t -> HomeItem.TrackItem(t, tracks, i) }, allTracks = tracks)
     }
 
     override fun playlistTracks(playlist: Playlist): List<Track> {

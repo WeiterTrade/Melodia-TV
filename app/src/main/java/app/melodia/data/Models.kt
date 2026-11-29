@@ -41,6 +41,15 @@ data class ArtistPage(
     val albums: List<Album>,
 )
 
+/** Полка на главной: заголовок и горизонтальный ряд карточек. */
+data class HomeRow(val title: String, val items: List<HomeItem>, val allTracks: List<Track>? = null)
+
+sealed interface HomeItem {
+    data class PlaylistItem(val playlist: Playlist) : HomeItem
+    data class AlbumItem(val album: Album) : HomeItem
+    data class TrackItem(val track: Track, val queue: List<Track>, val index: Int) : HomeItem
+}
+
 data class Account(
     val uid: Long,
     val displayName: String,

@@ -1,6 +1,12 @@
 package app.melodia.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
+import app.melodia.ui.components.MediaCard
+import app.melodia.data.HomeRow
+import app.melodia.data.HomeItem
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -91,8 +97,11 @@ fun HomeScreen(vm: MainViewModel) {
                         }
                     }
                 }
+                vm.homeRows().forEach { row ->
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "row:${row.title}") { Shelf(vm, row) }
+                }
                 item(span = { GridItemSpan(maxLineSpan) }) {
-                    Text("Плейлисты", style = MaterialTheme.typography.titleLarge)
+                    Text("Мои плейлисты", style = MaterialTheme.typography.titleLarge)
                 }
                 items(data.playlists, key = { "${it.ownerUid}:${it.kind}" }) { p ->
                     PlaylistCard(p, onClick = { vm.openPlaylist(p) })
@@ -113,6 +122,40 @@ private fun BigAction(title: String, icon: ImageVector, modifier: Modifier = Mod
             Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
             Spacer(Modifier.size(12.dp))
             Text(title, style = MaterialTheme.typography.titleMedium)
+        }
+    }
+}
+
+/** Горизонтальная полка: на ТВ листается стрелками влево/вправо. */
+@Composable
+private fun Shelf(vm: MainViewModel, row: HomeRow) {
+    val tv = LocalIsTv.current
+    val cardWidth = if (tv) 170.dp else 130.dp
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(row.title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            row.allTracks?.let { all ->
+                TextButton(onClick = { vm.openTracks("Чарт · Топ-${all.size}", all) }) { Text("Топ-${all.size}") }
+            }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(row.items.size) { i ->
+                val modifier = Modifier.width(cardWidth)
+                when (val item = row.items[i]) {
+                    is HomeItem.PlaylistItem -> Box(modifier) {
+                        MediaCard(item.playlist.title, "", item.playlist.coverUrl) { vm.openPlaylist(item.playlist) }
+                    }
+                    is HomeItem.AlbumItem -> Box(modifier) {
+                        MediaCard(item.album.title, item.album.artist, item.album.coverUrl) { vm.openAlbum(item.album) }
+                    }
+                    is HomeItem.TrackItem -> Box(modifier) {
+                        val prefix = if (row.allTracks != null) "${item.index + 1}. " else ""
+                        MediaCard(prefix + item.track.title, item.track.artist, item.track.coverUrl) {
+                            vm.play(item.queue, item.index)
+                        }
+                    }
+                }
+            }
         }
     }
 }

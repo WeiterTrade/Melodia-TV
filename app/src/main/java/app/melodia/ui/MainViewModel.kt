@@ -10,6 +10,11 @@ import app.melodia.data.Account
 import app.melodia.data.Album
 import app.melodia.data.Artist
 import app.melodia.data.ArtistPage
+import app.melodia.data.HomeItem
+import app.melodia.data.HomeRow
+import app.melodia.data.Source
+import org.json.JSONArray
+import org.json.JSONObject
 import app.melodia.data.ApiException
 import app.melodia.data.Playlist
 import app.melodia.data.Track
@@ -65,6 +70,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val trackList = mutableStateOf<Load<List<Track>>>(Load.Idle)
     val searchResults = mutableStateOf<Load<List<Track>>>(Load.Idle)
     val message = mutableStateOf<String?>(null)
+    val rows = mutableStateOf<List<HomeRow>>(emptyList())
+    private val recent = mutableStateOf<List<Track>>(emptyList())
     val likedIds = mutableStateOf<Set<String>>(emptySet())
     val albums = mutableStateOf<Load<List<Album>>>(Load.Idle)
     val artists = mutableStateOf<Load<List<Artist>>>(Load.Idle)
@@ -91,6 +98,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     init {
         offlineTracks.value = melodia.offline.tracks()
+        recent.value = loadRecent()
         if (loggedIn.value) loadHome()
     }
 
@@ -167,6 +175,7 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         home.value = try {
             Load.Ok(io { HomeData(yandex.account(), yandex.playlists()) }).also {
                 refreshLikes()
+                loadRows()
                 // Подписка закончилась — скачанное больше недоступно, как в официальном приложении
                 if (!it.value.account.hasSubscription) clearDownloads()
             }
@@ -177,6 +186,53 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun openLiked() = openList("Мои треки") { yandex.likedTracks() }
+
+    /** Полки главной: каждая грузится независимо, сбой одной не ломает остальные. */
+    fun loadRows() = viewModelScope.launch {
+        val loaded = io {
+            listOf(
+                { yandex.personalPlaylists() },
+                { yandex.newReleases() },
+                { yandex.chart() },
+                { yandex.newPlaylists() },
+            ).mapNotNull { f -> runCatching { f() }.getOrNull() }
+        }
+        rows.value = loaded
+    }
+
+    /** Полки + «Вы недавно слушали» (история ведётся на устройстве). */
+    fun homeRows(): List<HomeRow> {
+        val r = recent.value
+        val recentRow = if (r.isEmpty()) null
+        else HomeRow("Вы недавно слушали", r.mapIndexed { i, t -> HomeItem.TrackItem(t, r, i) })
+        val base = rows.value
+        return if (recentRow == null) base
+        else base.take(1) + recentRow + base.drop(1)
+    }
+
+    fun openTracks(title: String, tracks: List<Track>) {
+        open(Screen.TrackList(title))
+        trackList.value = Load.Ok(tracks)
+    }
+
+    private fun rememberPlayed(t: Track) {
+        recent.value = (listOf(t) + recent.value.filterNot { it.id == t.id }).take(20)
+        val arr = JSONArray()
+        recent.value.forEach {
+            arr.put(JSONObject().put("id", it.id).put("title", it.title).put("artist", it.artist)
+                .put("cover", it.coverUrl ?: "").put("duration", it.durationMs))
+        }
+        settings.edit().putString("recent", arr.toString()).apply()
+    }
+
+    private fun loadRecent(): List<Track> = runCatching {
+        val arr = JSONArray(settings.getString("recent", "[]"))
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i)
+            Track(o.getString("id"), o.optString("title"), o.optString("artist"),
+                o.optString("cover").ifBlank { null }, o.optLong("duration"), true, Source.YANDEX)
+        }
+    }.getOrDefault(emptyList())
 
     fun refreshLikes() = viewModelScope.launch {
         runCatching { io { yandex.likedTrackIds() } }.onSuccess { likedIds.value = it }
@@ -316,7 +372,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun play(tracks: List<Track>, index: Int, shuffle: Boolean = false) {
-        if (shuffle) player.play(tracks.shuffled()) else player.play(tracks, index)
+        val queue = if (shuffle) tracks.shuffled() else tracks
+        val start = if (shuffle) 0 else index
+        queue.getOrNull(start)?.let(::rememberPlayed)
+        player.play(queue, start)
         open(Screen.Player)
     }
 
