@@ -49,6 +49,7 @@ sealed interface Screen {
     data object Import : Screen
     data object YouTube : Screen
     data object YouTubePlayer : Screen
+    data class AppleList(val title: String) : Screen
     data object Artists : Screen
     data class Artist(val name: String) : Screen
     data object Accounts : Screen
@@ -108,6 +109,14 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val ytRows = mutableStateOf<List<Pair<String, List<YtVideo>>>>(emptyList())
     val ytRowsLoading = mutableStateOf(false)
     val unblockStatus = mutableStateOf("не проверялось")
+    // ---------- каталог Apple для режима YouTube ----------
+    private val appleCountry = "ru"
+    val appleRows = mutableStateOf<List<HomeRow>>(emptyList())
+    val appleRowsLoading = mutableStateOf(false)
+    val appleSearch = mutableStateOf<Load<SearchResult>>(Load.Idle)
+    val appleList = mutableStateOf<Load<List<Track>>>(Load.Idle)
+    /** Треки Apple в очереди YouTube: "apple:<id>" → описание трека. */
+    private val appleQueueTracks = HashMap<String, Track>()
     val ytQueue = mutableStateOf<List<YtVideo>>(emptyList())
     val ytIndex = mutableStateOf(0)
     val menuTrack = mutableStateOf<Track?>(null)
@@ -521,6 +530,64 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     fun ytPlaybackFailed() {
         melodia.unblocker.reportFailure()
         ytNext()
+    }
+
+    /** Главная режима YouTube: чарты и альбомы из каталога Apple. */
+    fun loadAppleHome(force: Boolean = false) = viewModelScope.launch {
+        if (appleRowsLoading.value || (!force && appleRows.value.isNotEmpty())) return@launch
+        appleRowsLoading.value = true
+        val a = melodia.apple
+        val rows = io {
+            listOfNotNull(
+                runCatching { a.topSongs(appleCountry) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { t ->
+                    HomeRow("Топ России", t.take(20).mapIndexed { i, x -> HomeItem.TrackItem(x, t, i) }, allTracks = t)
+                },
+                runCatching { a.topAlbums(appleCountry) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { al ->
+                    HomeRow("Популярные альбомы", al.map { HomeItem.AlbumItem(it) })
+                },
+                runCatching { a.topSongs("us") }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { t ->
+                    HomeRow("Топ мира", t.take(20).mapIndexed { i, x -> HomeItem.TrackItem(x, t, i) }, allTracks = t)
+                },
+            )
+        }
+        appleRows.value = rows
+        appleRowsLoading.value = false
+        if (rows.isEmpty()) message.value = "Не удалось загрузить каталог. Проверьте интернет."
+    }
+
+    fun searchApple(q: String) {
+        if (q.isBlank()) return
+        viewModelScope.launch {
+            appleSearch.value = Load.Loading
+            appleSearch.value = try { Load.Ok(io { melodia.apple.search(q, appleCountry) }) } catch (e: Exception) { Load.Err(e.readable()) }
+        }
+    }
+
+    private fun openAppleList(title: String, loader: () -> List<Track>) {
+        open(Screen.AppleList(title))
+        viewModelScope.launch {
+            appleList.value = Load.Loading
+            appleList.value = try { Load.Ok(io(loader)) } catch (e: Exception) { Load.Err(e.readable()) }
+        }
+    }
+
+    fun openAppleAlbum(a: Album) = openAppleList(a.title) { melodia.apple.albumTracks(a.id, appleCountry) }
+    fun openAppleArtist(a: Artist) = openAppleList(a.name) { melodia.apple.artistSongs(a.id, appleCountry) }
+    fun openAppleTracks(title: String, tracks: List<Track>) { open(Screen.AppleList(title)); appleList.value = Load.Ok(tracks) }
+
+    /** Играть треки из каталога Apple: звук ищется на YouTube в момент запуска. */
+    fun playApple(tracks: List<Track>, index: Int) {
+        tracks.forEach { appleQueueTracks["apple:${it.id}"] = it }
+        ytPlay(tracks.map { t ->
+            YtVideo("apple:${t.id}", t.title, t.artist, t.coverUrl, (t.durationMs / 1000).toInt(), isArtTrack = true)
+        }, index)
+    }
+
+    /** Настоящий id видео YouTube для элемента очереди (для треков Apple — поиск с кэшем). */
+    suspend fun resolveYtId(v: YtVideo): String? {
+        if (!v.id.startsWith("apple:")) return v.id
+        val t = appleQueueTracks[v.id] ?: return null
+        return runCatching { io { melodia.ytMatcher.resolve(t) } }.onFailure { message.value = it.message }.getOrNull()
     }
 
     fun loadYtPopular() = viewModelScope.launch {

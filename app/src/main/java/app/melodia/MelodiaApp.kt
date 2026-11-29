@@ -29,6 +29,8 @@ class MelodiaApp : Application(), ImageLoaderFactory {
     /** Автоматический обход замедления YouTube (подбирается сам, пользователю ничего делать не нужно). */
     val unblocker by lazy { app.melodia.data.net.YouTubeUnblocker(this, http) }
 
+    val apple by lazy { app.melodia.data.apple.AppleCatalog(http) }
+    val ytMatcher by lazy { app.melodia.data.youtube.YouTubeMatcher(this, youtube) }
     val covers by lazy { app.melodia.data.youtube.CoverResolver(this, http) }
 
     val googleAuth by lazy {

@@ -1,7 +1,7 @@
 package app.melodia.data
 
 /** Источник контента. Новые сервисы добавляются сюда и реализуют [MusicProvider]. */
-enum class Source { YANDEX }
+enum class Source { YANDEX, APPLE }
 
 data class Track(
     val id: String,

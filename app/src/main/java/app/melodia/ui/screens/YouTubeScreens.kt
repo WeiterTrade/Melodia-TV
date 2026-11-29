@@ -63,6 +63,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.ui.viewinterop.AndroidView
+import app.melodia.data.HomeItem
 import app.melodia.data.youtube.YtVideo
 import app.melodia.ui.Load
 import app.melodia.ui.MainViewModel
@@ -79,7 +80,7 @@ fun YouTubeScreen(vm: MainViewModel) {
     }
     var query by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) {
-        vm.loadYtHome()
+        vm.loadAppleHome()
         if (vm.ytSignedIn.value && vm.ytPlaylists.value == Load.Idle) vm.loadYtPlaylists()
     }
     val first = remember { FocusRequester() }
@@ -103,17 +104,25 @@ fun YouTubeScreen(vm: MainViewModel) {
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { vm.ytSearch(query) }),
+                    keyboardActions = KeyboardActions(onSearch = { vm.searchApple(query) }),
                     modifier = Modifier.fillMaxWidth().focusRequester(first),
                 )
             }
         }
-        when (val r = vm.ytResults.value) {
+        when (val r = vm.appleSearch.value) {
             Load.Idle -> {}
             Load.Loading -> item { CircularProgressIndicator() }
             is Load.Err -> item { Text(r.message, color = MaterialTheme.colorScheme.error) }
-            is Load.Ok -> item {
-                if (r.value.isEmpty()) Text("Ничего не найдено") else VideoShelf("Результаты поиска", r.value, vm)
+            is Load.Ok -> {
+                val res = r.value
+                if (res.tracks.isEmpty() && res.albums.isEmpty() && res.artists.isEmpty()) item { Text("Ничего не найдено") }
+                val artistsFirst = res.bestIsArtist
+                if (artistsFirst && res.artists.isNotEmpty()) item { ArtistShelf(res.artists, vm) }
+                if (res.tracks.isNotEmpty()) item {
+                    CatalogShelf("Треки", res.tracks.map { HomeItem.TrackItem(it, res.tracks, res.tracks.indexOf(it)) }, vm, all = res.tracks)
+                }
+                if (res.albums.isNotEmpty()) item { CatalogShelf("Альбомы", res.albums.map { HomeItem.AlbumItem(it) }, vm) }
+                if (!artistsFirst && res.artists.isNotEmpty()) item { ArtistShelf(res.artists, vm) }
             }
         }
         if (vm.ytSignedIn.value) {
@@ -121,9 +130,77 @@ fun YouTubeScreen(vm: MainViewModel) {
                 item { PlaylistShelf(pls, vm) }
             }
         }
-        if (vm.ytRowsLoading.value && vm.ytRows.value.isEmpty()) item { CircularProgressIndicator() }
-        vm.ytRows.value.forEach { (title, list) ->
-            item(key = "yt:$title") { VideoShelf(title, list, vm) }
+        if (vm.appleRowsLoading.value && vm.appleRows.value.isEmpty()) item { CircularProgressIndicator() }
+        vm.appleRows.value.forEach { row ->
+            item(key = "apple:${row.title}") { CatalogShelf(row.title, row.items, vm, all = row.allTracks) }
+        }
+    }
+}
+
+/** Полка каталога (треки/альбомы) с обложками релизов. */
+@Composable
+private fun CatalogShelf(title: String, entries: List<HomeItem>, vm: MainViewModel, all: List<app.melodia.data.Track>? = null) {
+    val tv = LocalIsTv.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(title, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+            if (all != null) {
+                androidx.compose.material3.TextButton(onClick = { vm.playApple(all, 0) }) { Text("Слушать всё") }
+                if (all.size > entries.size) androidx.compose.material3.TextButton(onClick = { vm.openAppleTracks(title, all) }) { Text("Все ${all.size}") }
+            }
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(10.dp)) {
+            items(entries.size, key = { "$title:$it" }) { i ->
+                androidx.compose.foundation.layout.Box(Modifier.width(if (tv) 190.dp else 145.dp)) {
+                    when (val it = entries[i]) {
+                        is HomeItem.TrackItem -> MediaCard(it.track.title, it.track.artist, it.track.coverUrl) { vm.playApple(it.queue, it.index) }
+                        is HomeItem.AlbumItem -> MediaCard(it.album.title, it.album.artist, it.album.coverUrl) { vm.openAppleAlbum(it.album) }
+                        is HomeItem.PlaylistItem -> {}
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ArtistShelf(list: List<app.melodia.data.Artist>, vm: MainViewModel) {
+    val tv = LocalIsTv.current
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Исполнители", style = MaterialTheme.typography.titleLarge)
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(10.dp)) {
+            items(list.size, key = { "ar:${list[it].id}" }) { i ->
+                androidx.compose.foundation.layout.Box(Modifier.width(if (tv) 160.dp else 120.dp)) {
+                    MediaCard(list[i].name, "", list[i].coverUrl, round = true) { vm.openAppleArtist(list[i]) }
+                }
+            }
+        }
+    }
+}
+
+/** Список треков каталога (альбом, исполнитель, «Все 50» из чарта). */
+@Composable
+fun AppleListScreen(vm: MainViewModel, title: String) {
+    val tv = LocalIsTv.current
+    when (val s = vm.appleList.value) {
+        Load.Idle, Load.Loading -> app.melodia.ui.components.Loading()
+        is Load.Err -> app.melodia.ui.components.ErrorBox(s.message)
+        is Load.Ok -> {
+            val first = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+            LazyColumn(contentPadding = PaddingValues(if (tv) 32.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                item {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(title, style = MaterialTheme.typography.headlineSmall)
+                        Button(onClick = { vm.playApple(s.value, 0) }, Modifier.focusRequester(first), enabled = s.value.isNotEmpty()) {
+                            Icon(Icons.Default.PlayArrow, null); Text(" Слушать")
+                        }
+                    }
+                }
+                items(s.value.size, key = { "t$it:${s.value[it].id}" }) { i ->
+                    app.melodia.ui.components.TrackRow(s.value[i], onClick = { vm.playApple(s.value, i) })
+                }
+            }
         }
     }
 }
@@ -265,11 +342,17 @@ fun YouTubePlayerScreen(vm: MainViewModel) {
     val playFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { playFocus.requestFocus() } }
 
-    // Смена трека: загружаем новое видео в уже открытый плеер
+    // Смена трека: для треков каталога сначала находим видео на YouTube, затем грузим в плеер
     LaunchedEffect(video.id, webView) {
         val w = webView ?: return@LaunchedEffect
-        if (loadedId != null && loadedId != video.id) w.evaluateJavascript("loadVideo('${video.id}')", null)
-        loadedId = video.id
+        val realId = vm.resolveYtId(video)
+        if (realId == null) {
+            vm.message.value = "Не нашли «${video.title}» на YouTube — следующий трек"
+            vm.ytNext()
+            return@LaunchedEffect
+        }
+        if (loadedId != realId) w.evaluateJavascript("loadVideo('$realId')", null)
+        loadedId = realId
     }
     // Сторож: если за 10 с воспроизведение не началось — пробуем ещё раз, затем перенастраиваем обход
     LaunchedEffect(video.id) {
@@ -310,7 +393,7 @@ fun YouTubePlayerScreen(vm: MainViewModel) {
                             if (code == 2 || code == 5) vm.ytPlaybackFailed() else vm.ytNext()
                         }
                     }, "Android")
-                    loadDataWithBaseURL("https://armusic.app", playerHtml(video.id), "text/html", "utf-8", null)
+                    loadDataWithBaseURL("https://armusic.app", playerHtml(), "text/html", "utf-8", null)
                     webView = this
                 }
             },
@@ -365,39 +448,25 @@ fun YouTubePlayerScreen(vm: MainViewModel) {
     }
 }
 
-private fun playerHtml(videoId: String) = """
+private fun playerHtml() = """
 <!DOCTYPE html><html><head><meta name="viewport" content="width=device-width, initial-scale=1">
 <style>html,body,#p{margin:0;width:100%;height:100%;background:#000;overflow:hidden}</style></head>
 <body><div id="p"></div>
 <script src="https://www.youtube.com/iframe_api"></script>
 <script>
-var player;
+var player, ready = false, pending = null;
 function onYouTubeIframeAPIReady(){
   player = new YT.Player('p', {
-    width:'100%', height:'100%', videoId:'$videoId',
+    width:'100%', height:'100%',
     playerVars:{autoplay:1, playsinline:1, rel:0, origin:'https://armusic.app'},
     events:{
-      onReady:function(e){ e.target.playVideo(); },
+      onReady:function(e){ ready = true; if(pending){ player.loadVideoById(pending); pending = null; } },
       onStateChange:function(e){ Android.state(e.data); },
       onError:function(e){ Android.error(e.data); }
     }
   });
 }
-function loadVideo(id){ if(player) player.loadVideoById(id); }
-function toggle(){ if(!player) return; if(player.getPlayerState()==1) player.pauseVideo(); else player.playVideo(); }
+function loadVideo(id){ if(player && ready) player.loadVideoById(id); else pending = id; }
+function toggle(){ if(!player || !ready) return; if(player.getPlayerState()==1) player.pauseVideo(); else player.playVideo(); }
 </script></body></html>
 """.trimIndent()
-
-/** Копирует код в буфер обмена и открывает страницу подтверждения Google (код пробуем передать в ссылке). */
-private fun openGoogleDevicePage(context: android.content.Context, verificationUrl: String, userCode: String) {
-    runCatching {
-        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-        cm.setPrimaryClip(android.content.ClipData.newPlainText("Код входа Google", userCode))
-    }
-    val url = android.net.Uri.parse(verificationUrl).buildUpon().appendQueryParameter("user_code", userCode).build()
-    runCatching {
-        context.startActivity(
-            android.content.Intent(android.content.Intent.ACTION_VIEW, url).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-        )
-    }
-}
