@@ -181,6 +181,23 @@ fun YouTubeKeySetup(vm: MainViewModel) {
     ) {
         Text("YouTube", style = MaterialTheme.typography.headlineSmall)
         when {
+            code != null && !tv -> {
+                // Телефон/планшет: QR не нужен — сразу открываем страницу Google, код уже в буфере обмена
+                val context = androidx.compose.ui.platform.LocalContext.current
+                LaunchedEffect(code.userCode) { openGoogleDevicePage(context, code.verificationUrl, code.userCode) }
+                Text("Открыли страницу входа Google", style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                Text(
+                    "Код уже скопирован — если он не подставился сам, нажмите на поле и выберите «Вставить», " +
+                        "затем выберите аккаунт и нажмите «Разрешить». После этого просто вернитесь в приложение.",
+                    textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(code.userCode, fontSize = 36.sp, fontWeight = FontWeight.Bold, letterSpacing = 4.sp)
+                CircularProgressIndicator()
+                Button(onClick = { openGoogleDevicePage(context, code.verificationUrl, code.userCode) }, Modifier.focusRequester(first)) {
+                    Text("Открыть страницу входа")
+                }
+                androidx.compose.material3.OutlinedButton(onClick = vm::cancelGoogleLogin) { Text("Отмена") }
+            }
             code != null -> {
                 Text("Отсканируйте QR-код телефоном и подтвердите вход в аккаунт Google", textAlign = TextAlign.Center)
                 QrCode(code.verificationUrl, size = if (tv) 240.dp else 200.dp)
@@ -366,3 +383,17 @@ function loadVideo(id){ if(player) player.loadVideoById(id); }
 function toggle(){ if(!player) return; if(player.getPlayerState()==1) player.pauseVideo(); else player.playVideo(); }
 </script></body></html>
 """.trimIndent()
+
+/** Копирует код в буфер обмена и открывает страницу подтверждения Google (код пробуем передать в ссылке). */
+private fun openGoogleDevicePage(context: android.content.Context, verificationUrl: String, userCode: String) {
+    runCatching {
+        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Код входа Google", userCode))
+    }
+    val url = android.net.Uri.parse(verificationUrl).buildUpon().appendQueryParameter("user_code", userCode).build()
+    runCatching {
+        context.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, url).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+}

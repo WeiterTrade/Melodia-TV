@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         vm.player.refresh()
+        vm.pollGoogleNow() // вернулись со страницы входа Google — сразу проверяем
     }
 }
 

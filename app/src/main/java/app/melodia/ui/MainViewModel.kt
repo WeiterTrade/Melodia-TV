@@ -100,6 +100,10 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val googleError = mutableStateOf<String?>(null)
     val ytPlaylists = mutableStateOf<Load<List<YtPlaylist>>>(Load.Idle)
     private var googleJob: Job? = null
+    /** «Толчок» проверки входа — когда пользователь вернулся в приложение со страницы Google. */
+    private val googlePoke = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+
+    fun pollGoogleNow() { if (googleCode.value != null) googlePoke.trySend(Unit) }
     /** Полки главной YouTube: (заголовок, ролики). */
     val ytRows = mutableStateOf<List<Pair<String, List<YtVideo>>>>(emptyList())
     val ytRowsLoading = mutableStateOf(false)
@@ -398,7 +402,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                 googleCode.value = code
                 val deadline = System.currentTimeMillis() + code.expiresInSec * 1000L
                 while (System.currentTimeMillis() < deadline) {
-                    delay(code.intervalSec * 1000L)
+                    // ждём интервал или возвращения в приложение — что раньше
+                    kotlinx.coroutines.withTimeoutOrNull(code.intervalSec * 1000L) { googlePoke.receive() }
                     if (io { melodia.googleAuth.poll(code) }) {
                         googleCode.value = null
                         ytSignedIn.value = true
