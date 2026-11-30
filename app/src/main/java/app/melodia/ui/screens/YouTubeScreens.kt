@@ -25,6 +25,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
@@ -327,8 +329,7 @@ fun YouTubePlayerScreen(vm: MainViewModel) {
     val tv = LocalIsTv.current
     val queue = vm.ytQueue.value
     val video = queue.getOrNull(vm.ytIndex.value) ?: return
-    var playing by remember { mutableStateOf(false) }
-    var started by remember(video.id) { mutableStateOf(false) }
+    val playing = vm.ytPlaying.value
     var webView by remember { mutableStateOf<WebView?>(null) }
     var loadedId by remember { mutableStateOf<String?>(null) }
     val playFocus = remember { FocusRequester() }
@@ -346,16 +347,37 @@ fun YouTubePlayerScreen(vm: MainViewModel) {
         if (loadedId != realId) w.evaluateJavascript("loadVideo('$realId')", null)
         loadedId = realId
     }
-    // Сторож: если за 10 с воспроизведение не началось — пробуем ещё раз, затем перенастраиваем обход
+    // Сторож: если за 12 с трек так и не заиграл — пробуем ещё раз, потом переходим дальше
     LaunchedEffect(video.id) {
-        kotlinx.coroutines.delay(10_000)
-        if (!started) {
+        kotlinx.coroutines.delay(12_000)
+        if (!vm.ytStarted.value) {
             webView?.evaluateJavascript("if(player){player.playVideo()}", null)
-            kotlinx.coroutines.delay(8_000)
-            if (!started) vm.ytPlaybackFailed()
+            kotlinx.coroutines.delay(10_000)
+            if (!vm.ytStarted.value) vm.ytPlaybackFailed()
         }
     }
-    DisposableEffect(Unit) { onDispose { webView?.destroy() } }
+    // Позиция и длительность для полосы прогресса
+    LaunchedEffect(webView) {
+        while (true) {
+            kotlinx.coroutines.delay(500)
+            webView?.evaluateJavascript("progress()") { r ->
+                val parts = r?.trim('"')?.split('|') ?: return@evaluateJavascript
+                parts.getOrNull(0)?.toDoubleOrNull()?.let { vm.ytPositionMs.value = (it * 1000).toLong() }
+                parts.getOrNull(1)?.toDoubleOrNull()?.takeIf { it > 0 }?.let { vm.ytDurationMs.value = (it * 1000).toLong() }
+            }
+        }
+    }
+    // Свернули приложение — YouTube на паузу (фоновое воспроизведение у YouTube только в Premium)
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val obs = androidx.lifecycle.LifecycleEventObserver { _, e ->
+            if (e == androidx.lifecycle.Lifecycle.Event.ON_STOP) webView?.evaluateJavascript("if(player){player.pauseVideo()}", null)
+        }
+        lifecycle.addObserver(obs)
+        onDispose { lifecycle.removeObserver(obs); webView?.destroy() }
+    }
+
+    val js: (String) -> Unit = { code -> webView?.evaluateJavascript(code, null) }
 
     val playerView: @Composable (Modifier) -> Unit = { m ->
         AndroidView(
@@ -367,21 +389,18 @@ fun YouTubePlayerScreen(vm: MainViewModel) {
                     settings.mediaPlaybackRequiresUserGesture = false
                     webChromeClient = WebChromeClient()
                     setBackgroundColor(android.graphics.Color.BLACK)
-                    // Фокус остаётся на нативных кнопках — так удобнее с пульта
                     isFocusable = false
                     isFocusableInTouchMode = false
                     val main = Handler(Looper.getMainLooper())
                     addJavascriptInterface(object {
                         @JavascriptInterface fun state(s: Int) = main.post {
                             when (s) {
-                                0 -> vm.ytNext()                         // трек закончился
-                                1 -> { playing = true; started = true }
-                                2 -> playing = false
+                                0 -> vm.ytNext()                                           // трек закончился
+                                1 -> { vm.ytPlaying.value = true; vm.ytStarted.value = true }
+                                2 -> vm.ytPlaying.value = false
                             }
                         }
                         @JavascriptInterface fun error(code: Int) = main.post {
-                            // 2/5 — сбой загрузки (часто из-за замедления): перепроверяем обход.
-                            // 100/101/150 — видео недоступно или запрещено к встраиванию: пропускаем.
                             if (code == 2 || code == 5) vm.ytPlaybackFailed() else vm.ytNext()
                         }
                     }, "Android")
@@ -392,36 +411,52 @@ fun YouTubePlayerScreen(vm: MainViewModel) {
         )
     }
 
+    // Та же раскладка, что у плеера Яндекс Музыки
     val info: @Composable (Modifier) -> Unit = { m ->
         Column(m, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(video.title, style = MaterialTheme.typography.headlineSmall, maxLines = 2,
-                overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-            Text(video.channel, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(video.title, style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(video.channel, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center)
+            val pos = vm.ytPositionMs.value
+            val dur = vm.ytDurationMs.value
+            androidx.compose.material3.LinearProgressIndicator(
+                progress = { if (dur > 0) (pos.toFloat() / dur).coerceIn(0f, 1f) else 0f },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(app.melodia.ui.components.formatTime(pos)); Text(app.melodia.ui.components.formatTime(dur))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = vm::ytPrev, modifier = Modifier.size(52.dp)) { Icon(Icons.Default.SkipPrevious, "Назад", Modifier.size(32.dp)) }
+                IconButton(onClick = { js("seekBy(-10)") }, modifier = Modifier.size(52.dp)) {
+                    Icon(Icons.Default.Replay10, "−10 с", Modifier.size(32.dp))
+                }
                 FilledIconButton(
-                    onClick = { webView?.evaluateJavascript("toggle()", null) },
-                    modifier = Modifier.size(if (tv) 76.dp else 68.dp).focusRequester(playFocus),
+                    onClick = { js("toggle()") },
+                    modifier = Modifier.size(if (tv) 80.dp else 68.dp).focusRequester(playFocus),
                 ) {
-                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Пауза" else "Играть", Modifier.size(38.dp))
+                    Icon(if (playing) Icons.Default.Pause else Icons.Default.PlayArrow, if (playing) "Пауза" else "Играть", Modifier.size(40.dp))
+                }
+                IconButton(onClick = { js("seekBy(10)") }, modifier = Modifier.size(52.dp)) {
+                    Icon(Icons.Default.Forward10, "+10 с", Modifier.size(32.dp))
                 }
                 IconButton(onClick = vm::ytNext, modifier = Modifier.size(52.dp)) { Icon(Icons.Default.SkipNext, "Вперёд", Modifier.size(32.dp)) }
             }
-            // Окно официального плеера — минимально допустимое по правилам YouTube (не меньше 200 px по высоте)
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            val h = with(density) { 200.toDp() }.coerceAtLeast(100.dp)
-            playerView(Modifier.width(h * 16f / 9f).aspectRatio(16f / 9f))
             Text(
                 "Трек ${vm.ytIndex.value + 1} из ${queue.size}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            // Окно официального плеера — минимально допустимое по правилам YouTube
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val h = with(density) { 200.toDp() }.coerceAtLeast(100.dp)
+            playerView(Modifier.width(h * 16f / 9f).aspectRatio(16f / 9f))
         }
     }
 
     if (tv) {
         Row(
-            Modifier.fillMaxSize().padding(40.dp),
+            Modifier.fillMaxSize().padding(48.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(48.dp),
         ) {
@@ -430,11 +465,11 @@ fun YouTubePlayerScreen(vm: MainViewModel) {
         }
     } else {
         Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            app.melodia.ui.components.Cover(video.thumbUrl, Modifier.widthIn(max = 340.dp).fillMaxWidth().aspectRatio(1f))
+            app.melodia.ui.components.Cover(video.thumbUrl, Modifier.widthIn(max = 360.dp).fillMaxWidth().aspectRatio(1f))
             info(Modifier.widthIn(max = 480.dp))
         }
     }
@@ -460,6 +495,8 @@ function onYouTubeIframeAPIReady(){
 }
 function loadVideo(id){ if(player && ready) player.loadVideoById(id); else pending = id; }
 function toggle(){ if(!player || !ready) return; if(player.getPlayerState()==1) player.pauseVideo(); else player.playVideo(); }
+function seekBy(s){ if(!player || !ready) return; player.seekTo(Math.max(0, player.getCurrentTime() + s), true); }
+function progress(){ if(!player || !ready || !player.getCurrentTime) return "0|0"; return player.getCurrentTime() + "|" + player.getDuration(); }
 </script></body></html>
 """.trimIndent()
 

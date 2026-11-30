@@ -117,6 +117,11 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     val appleList = mutableStateOf<Load<List<Track>>>(Load.Idle)
     /** Треки Apple в очереди YouTube: "apple:<id>" → описание трека. */
     private val appleQueueTracks = HashMap<String, Track>()
+    // Состояние плеера YouTube — во ViewModel, чтобы колбэки плеера всегда меняли актуальные значения
+    val ytPlaying = mutableStateOf(false)
+    val ytStarted = mutableStateOf(false)
+    val ytPositionMs = mutableStateOf(0L)
+    val ytDurationMs = mutableStateOf(0L)
     val ytQueue = mutableStateOf<List<YtVideo>>(emptyList())
     val ytIndex = mutableStateOf(0)
     val menuTrack = mutableStateOf<Track?>(null)
@@ -632,11 +637,18 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         player.pause() // музыка Яндекса не должна играть поверх
         ytQueue.value = list
         ytIndex.value = index
+        resetYtProgress()
         if (current != Screen.YouTubePlayer) open(Screen.YouTubePlayer)
     }
 
-    fun ytNext() { if (ytIndex.value < ytQueue.value.lastIndex) ytIndex.value++ }
-    fun ytPrev() { if (ytIndex.value > 0) ytIndex.value-- }
+    fun ytNext() { if (ytIndex.value < ytQueue.value.lastIndex) { ytIndex.value++; resetYtProgress() } }
+    fun ytPrev() { if (ytIndex.value > 0) { ytIndex.value--; resetYtProgress() } }
+
+    private fun resetYtProgress() {
+        ytStarted.value = false
+        ytPositionMs.value = 0
+        ytDurationMs.value = 0
+    }
 
     fun openImport() { importStatus.value = null; open(Screen.Import) }
 
