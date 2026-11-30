@@ -470,3 +470,17 @@ function loadVideo(id){ if(player && ready) player.loadVideoById(id); else pendi
 function toggle(){ if(!player || !ready) return; if(player.getPlayerState()==1) player.pauseVideo(); else player.playVideo(); }
 </script></body></html>
 """.trimIndent()
+
+/** Копирует код в буфер обмена и открывает страницу подтверждения Google (код пробуем передать в ссылке). */
+private fun openGoogleDevicePage(context: android.content.Context, verificationUrl: String, userCode: String) {
+    runCatching {
+        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Код входа Google", userCode))
+    }
+    val url = android.net.Uri.parse(verificationUrl).buildUpon().appendQueryParameter("user_code", userCode).build()
+    runCatching {
+        context.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, url).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+}
