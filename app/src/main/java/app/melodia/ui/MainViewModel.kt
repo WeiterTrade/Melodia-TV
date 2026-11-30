@@ -465,10 +465,12 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         val rows = io {
             val yt = melodia.youtube
             listOfNotNull(
-                runCatching { "Топ России" to yt.popular("RU") }.getOrNull(),
+                // Официальные чарты YouTube Music — уже готовые списки треков, без сопоставления
+                runCatching { "Топ России" to chart("ru", "Top 100 Songs Russia", listOf("top", "russia")) }.getOrNull(),
                 runCatching { "Новинки" to cachedNewReleases() }.getOrNull(),
-                runCatching { "Топ мира" to yt.popular("US") }.getOrNull(),
-            ).filter { it.second.isNotEmpty() }
+                runCatching { "Топ мира" to chart("global", "Top 100 Songs Global", listOf("top", "global")) }.getOrNull(),
+            ).map { (t, l) -> t to l.ifEmpty { if (t == "Топ России") yt.popular("RU") else if (t == "Топ мира") yt.popular("US") else l } }
+                .filter { it.second.isNotEmpty() }
         }
         ytRows.value = rows.map { (t, l) -> t to withCachedCovers(l) }
         ytRowsLoading.value = false
@@ -476,15 +478,34 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
         resolveCovers(rows.flatMap { it.second })
     }
 
+    /** Треки чарт-плейлиста; id плейлиста ищется раз в неделю. */
+    private fun chart(key: String, query: String, mustContain: List<String>): List<YtVideo> {
+        val pk = "chart_${key}_id"; val tk = "chart_${key}_ts"
+        var id = settings.getString(pk, null)
+        if (id == null || System.currentTimeMillis() - settings.getLong(tk, 0) > 7 * 24 * 3600 * 1000L) {
+            id = melodia.youtube.findChartPlaylist(query, mustContain) ?: id
+            if (id != null) settings.edit().putString(pk, id).putLong(tk, System.currentTimeMillis()).apply()
+        }
+        return id?.let { melodia.youtube.playlistVideos(it).take(100) }.orEmpty()
+    }
+
     /** Подставляет уже найденные обложки релизов вместо кадров из клипов. */
     private fun withCachedCovers(list: List<YtVideo>): List<YtVideo> =
-        list.map { v -> if (v.isArtTrack) v else melodia.covers.cached(v.id)?.let { v.copy(thumbUrl = it) } ?: v }
+        list.map { v ->
+            melodia.covers.cached(v.id)?.let { m ->
+                v.copy(
+                    thumbUrl = m.cover ?: v.thumbUrl,
+                    title = m.title ?: v.title,
+                    channel = m.artist ?: v.channel,
+                )
+            } ?: v
+        }
 
     private var coverJob: Job? = null
 
     /** В фоне ищет обложки для клипов и обновляет полки, поиск и очередь по мере нахождения. */
     private fun resolveCovers(list: List<YtVideo>) {
-        val todo = list.filter { !it.isArtTrack && !melodia.covers.isKnown(it.id) }.distinctBy { it.id }
+        val todo = list.filter { !it.id.startsWith("apple:") && !melodia.covers.isKnown(it.id) }.distinctBy { it.id }
         if (todo.isEmpty()) return
         coverJob?.cancel()
         coverJob = viewModelScope.launch {

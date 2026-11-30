@@ -80,6 +80,19 @@ class YouTubeApi(
         return onlyMusic(found).sortedByDescending { it.isArtTrack }
     }
 
+    /**
+     * Находит официальный чарт-плейлист YouTube Music по названию («Top 100 Songs Russia»).
+     * Это дорогой поиск (100 единиц), поэтому id кэшируется вызывающей стороной на неделю.
+     */
+    fun findChartPlaylist(query: String, mustContain: List<String>): String? {
+        val q = URLEncoder.encode(query, "UTF-8")
+        val json = get("search?part=snippet&type=playlist&maxResults=10&q=$q")
+        return items(json).firstOrNull { o ->
+            val title = o.optJSONObject("snippet")?.optString("title").orEmpty().lowercase()
+            mustContain.all { title.contains(it.lowercase()) }
+        }?.optJSONObject("id")?.optString("playlistId")?.ifBlank { null }
+    }
+
     /** Топ музыки по стране (RU, US…). Стоит 1 единицу квоты. */
     fun popular(region: String = "RU"): List<YtVideo> {
         val json = get("videos?part=snippet,contentDetails&chart=mostPopular&videoCategoryId=10&maxResults=50&regionCode=$region")

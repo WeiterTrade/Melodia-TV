@@ -80,7 +80,7 @@ fun YouTubeScreen(vm: MainViewModel) {
     }
     var query by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) {
-        vm.loadAppleHome()
+        vm.loadYtHome()
         if (vm.ytSignedIn.value && vm.ytPlaylists.value == Load.Idle) vm.loadYtPlaylists()
     }
     val first = remember { FocusRequester() }
@@ -104,25 +104,17 @@ fun YouTubeScreen(vm: MainViewModel) {
                     leadingIcon = { Icon(Icons.Default.Search, null) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { vm.searchApple(query) }),
+                    keyboardActions = KeyboardActions(onSearch = { vm.ytSearch(query) }),
                     modifier = Modifier.fillMaxWidth().focusRequester(first),
                 )
             }
         }
-        when (val r = vm.appleSearch.value) {
+        when (val r = vm.ytResults.value) {
             Load.Idle -> {}
             Load.Loading -> item { CircularProgressIndicator() }
             is Load.Err -> item { Text(r.message, color = MaterialTheme.colorScheme.error) }
-            is Load.Ok -> {
-                val res = r.value
-                if (res.tracks.isEmpty() && res.albums.isEmpty() && res.artists.isEmpty()) item { Text("Ничего не найдено") }
-                val artistsFirst = res.bestIsArtist
-                if (artistsFirst && res.artists.isNotEmpty()) item { ArtistShelf(res.artists, vm) }
-                if (res.tracks.isNotEmpty()) item {
-                    CatalogShelf("Треки", res.tracks.map { HomeItem.TrackItem(it, res.tracks, res.tracks.indexOf(it)) }, vm, all = res.tracks)
-                }
-                if (res.albums.isNotEmpty()) item { CatalogShelf("Альбомы", res.albums.map { HomeItem.AlbumItem(it) }, vm) }
-                if (!artistsFirst && res.artists.isNotEmpty()) item { ArtistShelf(res.artists, vm) }
+            is Load.Ok -> item {
+                if (r.value.isEmpty()) Text("Ничего не найдено") else VideoShelf("Результаты поиска", r.value, vm)
             }
         }
         if (vm.ytSignedIn.value) {
@@ -130,9 +122,9 @@ fun YouTubeScreen(vm: MainViewModel) {
                 item { PlaylistShelf(pls, vm) }
             }
         }
-        if (vm.appleRowsLoading.value && vm.appleRows.value.isEmpty()) item { CircularProgressIndicator() }
-        vm.appleRows.value.forEach { row ->
-            item(key = "apple:${row.title}") { CatalogShelf(row.title, row.items, vm, all = row.allTracks) }
+        if (vm.ytRowsLoading.value && vm.ytRows.value.isEmpty()) item { CircularProgressIndicator() }
+        vm.ytRows.value.forEach { (title, list) ->
+            item(key = "yt:$title") { VideoShelf(title, list, vm) }
         }
     }
 }
